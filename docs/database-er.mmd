@@ -1,0 +1,106 @@
+erDiagram
+    User ||--o| CustomerProfile : has
+    User ||--o{ Address : has
+    User ||--o{ Cart : owns
+    User ||--o{ Order : places
+    User ||--o{ AuditEvent : acts
+    User ||--o{ StockMovement : actor
+
+    Category ||--o{ Product : contains
+    Brand ||--o{ Product : brands
+    Product ||--o| Stock : has
+    Product ||--o{ StockMovement : movements
+    Product ||--o{ StockAdjustment : adjustments
+    Product ||--o{ CartItem : in
+    Product ||--o{ ProductCompatibility : fits
+
+    MotorcycleBrand ||--o{ MotorcycleModel : has
+    MotorcycleModel ||--o{ ProductCompatibility : refs
+
+    Cart ||--o{ CartItem : contains
+    Order ||--o{ OrderItem : lines
+    Order ||--o| Payment : paid_with
+    Payment ||--o{ PaymentProof : proofs
+    Order ||--o| Shipment : ships
+
+    User {
+        bigint id PK
+        varchar username
+        varchar email UK
+        varchar role
+        boolean is_staff
+    }
+    CustomerProfile {
+        bigint id PK
+        bigint user_id FK
+        varchar national_id UK
+        varchar phone
+    }
+    Category {
+        bigint id PK
+        varchar name UK
+        varchar slug UK
+        boolean is_active
+    }
+    Product {
+        bigint id PK
+        varchar sku UK
+        varchar name
+        bigint category_id FK
+        bigint brand_id FK
+        decimal price_usd
+        decimal cost_usd
+        varchar image
+        boolean is_active
+    }
+    Stock {
+        bigint id PK
+        bigint product_id FK
+        int quantity
+        int reserved_quantity
+        int minimum_quantity
+        int version
+    }
+    Cart {
+        bigint id PK
+        bigint user_id FK
+    }
+    CartItem {
+        bigint id PK
+        bigint cart_id FK
+        bigint product_id FK
+        int quantity
+    }
+    Order {
+        bigint id PK
+        bigint customer_id FK
+        varchar status
+        varchar currency
+        decimal total
+        varchar idempotency_key
+    }
+    OrderItem {
+        bigint id PK
+        bigint order_id FK
+        varchar sku_snapshot
+        int quantity
+        decimal unit_price_snapshot
+    }
+    Payment {
+        bigint id PK
+        bigint order_id FK
+        varchar status
+        decimal amount
+    }
+    PaymentProof {
+        bigint id PK
+        bigint payment_id FK
+        varchar file
+    }
+    AuditEvent {
+        bigint id PK
+        bigint actor_id FK
+        varchar action
+        varchar entity
+        json details
+    }

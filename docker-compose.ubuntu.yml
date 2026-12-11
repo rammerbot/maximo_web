@@ -1,0 +1,155 @@
+# =============================================================================
+# docker-compose.ubuntu.yml  —  Ubuntu Server (staging / deploy)
+# =============================================================================
+# Uso:
+#   1. cp .env.example .env
+#   2. Editar .env → DB_PASSWORD fuerte + NEXT_PUBLIC_API_URL pública
+#   3. cp backend/.env.example backend/.env y ajustar SECRET_KEY, DEBUG=False, etc.
+#   4. docker compose -f docker-compose.ubuntu.yml up --build -d
+# =============================================================================
+
+services:
+  db:
+    image: postgres:16
+    container_name: max_db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-maximiliano_db}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-maximiliano_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: always
+    networks:
+      - max_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: max_redis
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    restart: always
+    networks:
+      - max_net
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: max_backend
+    command: >
+      sh -c "python manage.py makemigrations --noinput &&
+             python manage.py migrate --noinput &&
+             python manage.py collectstatic --noinput &&
+             gunicorn config.wsgi:application
+               --bind 0.0.0.0:8000
+               --workers 3
+               --threads 2
+               --timeout 120
+               --access-logfile -
+               --error-logfile -"
+    env_file: ./backend/.env
+    environment:
+      # Fuente de verdad de credenciales DB = variables del .env raíz (Compose)
+      ENVIRONMENT: ${ENVIRONMENT:-staging}
+      DEBUG: ${DEBUG:-False}
+      DB_HOST: db
+      DB_NAME: ${DB_NAME:-maximiliano_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/0
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - private_media:/app/private_media
+      - static_files:/app/staticfiles
+    restart: always
+    networks:
+      - max_net
+
+  worker:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: max_worker
+    command: celery -A config worker -l info -Q critical,emails,default --concurrency=2 --prefetch-multiplier=1
+    env_file: ./backend/.env
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-staging}
+      DEBUG: ${DEBUG:-False}
+      DB_HOST: db
+      DB_NAME: ${DB_NAME:-maximiliano_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - backend
+      - redis
+    volumes:
+      - private_media:/app/private_media
+    restart: always
+    networks:
+      - max_net
+
+  beat:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: max_beat
+    command: celery -A config beat -l info
+    env_file: ./backend/.env
+    environment:
+      ENVIRONMENT: ${ENVIRONMENT:-staging}
+      DB_HOST: db
+      DB_NAME: ${DB_NAME:-maximiliano_db}
+      DB_USER: ${DB_USER:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_PORT: "5432"
+      REDIS_URL: redis://redis:6379/0
+    depends_on:
+      - backend
+      - redis
+    restart: always
+    networks:
+      - max_net
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
+    container_name: max_frontend
+    environment:
+      NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
+      NODE_ENV: production
+    ports:
+      - "3000:3000"
+    depends_on:
+      - backend
+    restart: always
+    networks:
+      - max_net
+
+networks:
+  max_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  private_media:
+  static_files:

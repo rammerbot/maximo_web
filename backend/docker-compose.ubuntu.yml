@@ -1,0 +1,140 @@
+# =============================================================================
+# docker-compose.ubuntu.yml
+# Desarrollo / Staging en Ubuntu Server
+# Uso:
+#   docker compose -f docker-compose.ubuntu.yml up --build -d
+#   docker compose -f docker-compose.ubuntu.yml exec web python manage.py createsuperuser
+#   docker compose -f docker-compose.ubuntu.yml logs -f web
+# =============================================================================
+
+services:
+  db:
+    image: postgres:16
+    container_name: maximiliano_db
+    environment:
+      POSTGRES_DB: ${DB_NAME:-maximiliano_db}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-maximiliano_db}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+    restart: always
+    # No exponer el puerto 5432 al host en servidores (solo red interna)
+    # ports:
+    #   - "5432:5432"
+    networks:
+      - maximiliano_net
+
+  redis:
+    image: redis:7-alpine
+    container_name: maximiliano_redis
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    volumes:
+      - redis_data:/data
+    restart: always
+    networks:
+      - maximiliano_net
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: maximiliano_web
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py collectstatic --noinput &&
+             gunicorn config.wsgi:application
+               --bind 0.0.0.0:8000
+               --workers 3
+               --threads 2
+               --timeout 120
+               --access-logfile -
+               --error-logfile -
+               --capture-output"
+    env_file: .env
+    environment:
+      - ENVIRONMENT=staging          # o production
+      - DEBUG=False
+    ports:
+      - "8000:8000"                  # delante se recomienda Nginx / Traefik
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      - private_media:/app/private_media
+      - static_files:/app/staticfiles
+    restart: always
+    networks:
+      - maximiliano_net
+    # Límites de recursos recomendados en Ubuntu
+    deploy:
+      resources:
+        limits:
+          cpus: "2.0"
+          memory: 1G
+        reservations:
+          cpus: "0.5"
+          memory: 256M
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: maximiliano_worker
+    command: >
+      celery -A config worker
+        -l info
+        -Q critical,emails,default
+        --concurrency=2
+        --prefetch-multiplier=1
+    env_file: .env
+    environment:
+      - ENVIRONMENT=staging
+      - DEBUG=False
+    depends_on:
+      - web
+      - redis
+    volumes:
+      - private_media:/app/private_media
+    restart: always
+    networks:
+      - maximiliano_net
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+          memory: 512M
+
+  beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: maximiliano_beat
+    command: celery -A config beat -l info 
+    env_file: .env
+    environment:
+      - ENVIRONMENT=staging
+      - DEBUG=False
+    depends_on:
+      - web
+      - redis
+    restart: always
+    networks:
+      - maximiliano_net
+
+networks:
+  maximiliano_net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  private_media:
+  static_files:

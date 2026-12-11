@@ -1,0 +1,101 @@
+# =============================================================================
+# docker-compose.dev.yml
+# Desarrollo local en Windows (o Mac)
+# Uso:
+#   docker compose -f docker-compose.dev.yml up --build
+#   docker compose -f docker-compose.dev.yml exec web python manage.py createsuperuser
+# =============================================================================
+
+services:
+  db:
+    image: postgres:16
+    container_name: maximiliano_db_dev
+    environment:
+      POSTGRES_DB: ${DB_NAME:-maximiliano_db}
+      POSTGRES_USER: ${DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"                    # expuesto para DBeaver / pgAdmin en Windows
+    volumes:
+      - postgres_data_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-maximiliano_db}"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    container_name: maximiliano_redis_dev
+    ports:
+      - "6379:6379"                    # expuesto para debug local
+    volumes:
+      - redis_data_dev:/data
+    restart: unless-stopped
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: maximiliano_web_dev
+    # runserver con auto-reload (ideal para desarrollo)
+    command: >
+      sh -c "python manage.py migrate --noinput &&
+             python manage.py runserver 0.0.0.0:8000"
+    env_file: .env
+    environment:
+      - ENVIRONMENT=development
+      - DEBUG=True
+    ports:
+      - "8000:8000"
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_started
+    volumes:
+      # Montaje del código fuente → hot-reload en Windows
+      - .:/app
+      - private_media_dev:/app/private_media
+    restart: unless-stopped
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: maximiliano_worker_dev
+    command: celery -A config worker -l info -Q critical,emails,default --concurrency=1
+    env_file: .env
+    environment:
+      - ENVIRONMENT=development
+      - DEBUG=True
+    depends_on:
+      - web
+      - redis
+    volumes:
+      - .:/app
+      - private_media_dev:/app/private_media
+    restart: unless-stopped
+
+  beat:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: maximiliano_beat_dev
+    command: celery -A config beat -l info
+    env_file: .env
+    environment:
+      - ENVIRONMENT=development
+      - DEBUG=True
+    depends_on:
+      - web
+      - redis
+    volumes:
+      - .:/app
+    restart: unless-stopped
+
+volumes:
+  postgres_data_dev:
+  redis_data_dev:
+  private_media_dev:

@@ -1,0 +1,33 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+backend_max/
+
+# Node
+node_modules/
+.next/
+out/
+
+# Secrets — nunca versionar
+.env
+backend/.env
+frontend/.env.local
+*.env.local
+
+# Se permiten los ejemplos
+!.env.example
+!backend/.env.example
+!frontend/.env.local.example
+
+# Docker / IDE
+.idea/
+.vscode/
+*.log
+.DS_Store
+
+# Media / static generados
+backend/private_media/
+backend/staticfiles/
