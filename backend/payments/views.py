@@ -8,6 +8,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework.decorators import action
 from rest_framework.exceptions import ValidationError, PermissionDenied
+from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import UserRateThrottle
 from accounts.permissions import IsSeller, IsOwnerOrSeller
 from .serializers import PaymentProofSerializer, PaymentSerializer
@@ -31,7 +32,8 @@ class PaymentProofCreateView(generics.CreateAPIView):
 
 
 class PrivateProofView(APIView):
-    permission_classes = [IsOwnerOrSeller]
+    """Sirve el archivo del comprobante (storage privado) a dueño o staff."""
+    permission_classes = [IsAuthenticated]
 
     def get(self, request, proof_id):
         proof = (
@@ -42,16 +44,40 @@ class PrivateProofView(APIView):
         if not proof:
             raise Http404
         order = proof.payment.order
-        if (
-            request.user.role not in ("SELLER", "ADMIN")
-            and order.customer_id != request.user.id
-        ):
-            raise PermissionDenied
-        return FileResponse(
-            proof.file.open("rb"),
-            as_attachment=True,
-            filename=proof.original_filename or proof.file.name.split("/")[-1],
+        role = getattr(request.user, "role", None)
+        is_staff_user = role in ("SELLER", "ADMIN") or getattr(
+            request.user, "is_superuser", False
         )
+        if not is_staff_user and order.customer_id != request.user.id:
+            raise PermissionDenied("No tienes permiso para ver este comprobante.")
+
+        if not proof.file or not proof.file.name:
+            raise Http404("Comprobante sin archivo asociado.")
+        if not proof.file.storage.exists(proof.file.name):
+            logger.error("Archivo de comprobante ausente en disco: %s", proof.file.name)
+            raise Http404(
+                "El archivo del comprobante no está disponible. "
+                "Pida al cliente que lo vuelva a subir."
+            )
+
+        name = (proof.original_filename or proof.file.name or "").lower()
+        content_type = "application/octet-stream"
+        if name.endswith((".jpg", ".jpeg")):
+            content_type = "image/jpeg"
+        elif name.endswith(".png"):
+            content_type = "image/png"
+        elif name.endswith(".gif"):
+            content_type = "image/gif"
+        elif name.endswith(".webp"):
+            content_type = "image/webp"
+        elif name.endswith(".pdf"):
+            content_type = "application/pdf"
+
+        fh = proof.file.open("rb")
+        resp = FileResponse(fh, as_attachment=False, content_type=content_type)
+        disp_name = proof.original_filename or proof.file.name.split("/")[-1]
+        resp["Content-Disposition"] = f'inline; filename="{disp_name}"'
+        return resp
 
 
 class SellerPaymentViewSet(viewsets.ReadOnlyModelViewSet):

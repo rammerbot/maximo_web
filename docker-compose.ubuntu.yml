@@ -1,11 +1,29 @@
 # =============================================================================
-# docker-compose.ubuntu.yml  —  Ubuntu Server (staging / deploy)
+# docker-compose.ubuntu.yml  —  Staging / Producción (Ubuntu Server)
 # =============================================================================
 # Uso:
 #   1. cp .env.example .env
-#   2. Editar .env → DB_PASSWORD fuerte + NEXT_PUBLIC_API_URL pública
-#   3. cp backend/.env.example backend/.env y ajustar SECRET_KEY, DEBUG=False, etc.
-#   4. docker compose -f docker-compose.ubuntu.yml up --build -d
+#      → DB_PASSWORD fuerte
+#      → NEXT_PUBLIC_API_URL=https://api.tudominio.com/api/v1  (URL pública del API)
+#   2. cp backend/.env.example backend/.env
+#      → SECRET_KEY largo y aleatorio
+#      → ENVIRONMENT=production   (o staging)
+#      → DEBUG=False
+#      → ALLOWED_HOSTS=tudominio.com,api.tudominio.com
+#      → CORS_ALLOWED_ORIGINS=https://tudominio.com
+#      → CSRF_TRUSTED_ORIGINS=https://tudominio.com,https://api.tudominio.com
+#      → BCV_RATE_PROVIDER=official
+#      → BCV_SSL_VERIFY=False
+#   3. docker compose -f docker-compose.ubuntu.yml up --build -d
+#   4. docker compose -f docker-compose.ubuntu.yml exec backend \
+#        python manage.py createsuperuser
+#   5. docker compose -f docker-compose.ubuntu.yml exec backend \
+#        python manage.py refresh_bcv_rate
+#
+# Servicios:
+#   Frontend → http://HOST:3000
+#   API      → http://HOST:8000/api/v1/
+#   Swagger  → http://HOST:8000/api/docs/
 # =============================================================================
 
 services:
@@ -15,7 +33,7 @@ services:
     environment:
       POSTGRES_DB: ${DB_NAME:-maximiliano_db}
       POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatorio en producción}
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -27,6 +45,7 @@ services:
     restart: always
     networks:
       - max_net
+    # No exponer 5432 públicamente en producción real (usar solo red interna)
 
   redis:
     image: redis:7-alpine
@@ -37,6 +56,7 @@ services:
     restart: always
     networks:
       - max_net
+    # No exponer 6379 públicamente
 
   backend:
     build:
@@ -44,62 +64,80 @@ services:
       dockerfile: Dockerfile
     container_name: max_backend
     command: >
-      sh -c "python manage.py makemigrations --noinput &&
-             python manage.py migrate --noinput &&
+      sh -c "python manage.py migrate --noinput &&
              python manage.py collectstatic --noinput &&
              gunicorn config.wsgi:application
                --bind 0.0.0.0:8000
-               --workers 3
+               --workers ${GUNICORN_WORKERS:-3}
                --threads 2
                --timeout 120
                --access-logfile -
                --error-logfile -"
     env_file: ./backend/.env
     environment:
-      # Fuente de verdad de credenciales DB = variables del .env raíz (Compose)
-      ENVIRONMENT: ${ENVIRONMENT:-staging}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
       DEBUG: ${DEBUG:-False}
       DB_HOST: db
       DB_NAME: ${DB_NAME:-maximiliano_db}
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatorio en producción}
       DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
+      # BCV (también pueden venir de backend/.env)
+      BCV_RATE_PROVIDER: ${BCV_RATE_PROVIDER:-official}
+      BCV_OFFICIAL_URL: ${BCV_OFFICIAL_URL:-https://www.bcv.org.ve/}
+      BCV_SSL_VERIFY: ${BCV_SSL_VERIFY:-False}
+      BCV_HTTP_TIMEOUT: ${BCV_HTTP_TIMEOUT:-25}
     ports:
-      - "8000:8000"
+      - "${BACKEND_PORT:-8000}:8000"
     depends_on:
       db:
         condition: service_healthy
       redis:
         condition: service_started
     volumes:
+      # Comprobantes de pago (privados)
       - private_media:/app/private_media
+      # Imágenes de productos (públicas vía Django/MEDIA)
+      - media_data:/app/media
+      # static collectstatic
       - static_files:/app/staticfiles
     restart: always
     networks:
       - max_net
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/exchange-rate/current/')\" || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
 
   worker:
     build:
       context: ./backend
       dockerfile: Dockerfile
     container_name: max_worker
-    command: celery -A config worker -l info -Q critical,emails,default --concurrency=2 --prefetch-multiplier=1
+    command: celery -A config worker -l info -Q critical,emails,default --concurrency=${CELERY_CONCURRENCY:-2}
     env_file: ./backend/.env
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-staging}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
       DEBUG: ${DEBUG:-False}
       DB_HOST: db
       DB_NAME: ${DB_NAME:-maximiliano_db}
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatorio en producción}
       DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
+      BCV_RATE_PROVIDER: ${BCV_RATE_PROVIDER:-official}
+      BCV_OFFICIAL_URL: ${BCV_OFFICIAL_URL:-https://www.bcv.org.ve/}
+      BCV_SSL_VERIFY: ${BCV_SSL_VERIFY:-False}
+      BCV_HTTP_TIMEOUT: ${BCV_HTTP_TIMEOUT:-25}
     depends_on:
       - backend
       - redis
     volumes:
       - private_media:/app/private_media
+      - media_data:/app/media
     restart: always
     networks:
       - max_net
@@ -112,13 +150,17 @@ services:
     command: celery -A config beat -l info
     env_file: ./backend/.env
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-staging}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DEBUG: ${DEBUG:-False}
       DB_HOST: db
       DB_NAME: ${DB_NAME:-maximiliano_db}
       DB_USER: ${DB_USER:-postgres}
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD es obligatorio en producción}
       DB_PORT: "5432"
       REDIS_URL: redis://redis:6379/0
+      BCV_RATE_PROVIDER: ${BCV_RATE_PROVIDER:-official}
+      BCV_OFFICIAL_URL: ${BCV_OFFICIAL_URL:-https://www.bcv.org.ve/}
+      BCV_SSL_VERIFY: ${BCV_SSL_VERIFY:-False}
     depends_on:
       - backend
       - redis
@@ -137,7 +179,7 @@ services:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:-http://localhost:8000/api/v1}
       NODE_ENV: production
     ports:
-      - "3000:3000"
+      - "${FRONTEND_PORT:-3000}:3000"
     depends_on:
       - backend
     restart: always
@@ -151,5 +193,6 @@ networks:
 volumes:
   postgres_data:
   redis_data:
-  private_media:
-  static_files:
+  private_media:    # comprobantes de pago (no público)
+  media_data:       # fotos de productos
+  static_files:     # collectstatic Django

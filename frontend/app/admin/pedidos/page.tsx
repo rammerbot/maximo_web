@@ -7,7 +7,16 @@ import {
   approvePayment,
   rejectPayment,
   updateOrderStatus,
+  fetchProofBlobUrl,
 } from "@/lib/api";
+
+type Proof = {
+  id: number;
+  original_filename: string;
+  uploaded_at: string;
+  file_url?: string;
+  is_image?: boolean;
+};
 
 type PaymentRow = {
   id: number;
@@ -24,8 +33,102 @@ type PaymentRow = {
   submitted_at: string;
   reviewed_at?: string;
   review_note?: string;
-  proofs?: Array<{ id: number; original_filename: string; uploaded_at: string }>;
+  proofs?: Proof[];
 };
+
+function ProofViewer({ proofs }: { proofs?: Proof[] }) {
+  const [urls, setUrls] = useState<Record<number, string>>({});
+  const [err, setErr] = useState("");
+
+  useEffect(() => {
+    let cancelled = false;
+    const created: string[] = [];
+    async function load() {
+      if (!proofs?.length) return;
+      const map: Record<number, string> = {};
+      for (const p of proofs) {
+        try {
+          const url = await fetchProofBlobUrl(p.id);
+          created.push(url);
+          map[p.id] = url;
+        } catch {
+          if (!cancelled) setErr("No se pudo cargar uno o más archivos del comprobante.");
+        }
+      }
+      if (!cancelled) setUrls(map);
+    }
+    load();
+    return () => {
+      cancelled = true;
+      created.forEach((u) => URL.revokeObjectURL(u));
+    };
+  }, [proofs]);
+
+  if (!proofs?.length) {
+    return <p className="text-sm text-gray-500">Sin archivos de comprobante.</p>;
+  }
+
+  return (
+    <div className="space-y-3">
+      {err && <p className="text-xs text-red-400">{err}</p>}
+      {proofs.map((p) => {
+        const name = (p.original_filename || "").toLowerCase();
+        const isImage =
+          p.is_image ??
+          (name.endsWith(".jpg") ||
+            name.endsWith(".jpeg") ||
+            name.endsWith(".png") ||
+            name.endsWith(".gif") ||
+            name.endsWith(".webp"));
+        const isPdf = name.endsWith(".pdf");
+        const url = urls[p.id];
+        return (
+          <div key={p.id} className="space-y-2">
+            <p className="text-xs text-gray-400">
+              {p.original_filename || `Comprobante #${p.id}`} ·{" "}
+              {new Date(p.uploaded_at).toLocaleString("es")}
+            </p>
+            {!url && <p className="text-xs text-gray-500">Cargando archivo…</p>}
+            {url && isImage && (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img
+                src={url}
+                alt={p.original_filename || "Comprobante"}
+                className="max-h-96 rounded-lg border border-brand-border object-contain bg-black/40"
+              />
+            )}
+            {url && isPdf && (
+              <iframe
+                src={url}
+                title={p.original_filename || "PDF"}
+                className="w-full h-96 rounded-lg border border-brand-border bg-white"
+              />
+            )}
+            {url && !isImage && !isPdf && (
+              <a
+                href={url}
+                download={p.original_filename || `proof-${p.id}`}
+                className="text-brand-green text-sm underline"
+              >
+                Descargar archivo
+              </a>
+            )}
+            {url && (
+              <a
+                href={url}
+                target="_blank"
+                rel="noreferrer"
+                className="text-xs text-brand-green underline block"
+              >
+                Abrir en pestaña nueva
+              </a>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
 
 export default function AdminOrdersPage() {
   const [orders, setOrders] = useState<Array<Record<string, unknown>>>([]);
@@ -102,7 +205,7 @@ export default function AdminOrdersPage() {
       {tab === "pagos" && (
         <div className="space-y-4">
           <p className="text-sm text-gray-400">
-            Verifica banco, referencia e importe antes de aprobar. El monto debe coincidir con el total del pedido.
+            Verifica banco, referencia, importe y la imagen del comprobante antes de aprobar.
           </p>
           {payments.length === 0 && (
             <div className="card text-gray-500 text-sm">No hay pagos registrados.</div>
@@ -123,13 +226,10 @@ export default function AdminOrdersPage() {
                     Enviado: {new Date(p.submitted_at).toLocaleString("es")}
                   </p>
                 </div>
-                <div className="flex gap-2">
+                <div className="flex gap-2 flex-wrap">
                   {p.status === "UNDER_REVIEW" && (
                     <>
-                      <button
-                        className="btn-primary text-xs py-2"
-                        onClick={() => doApprove(p.id)}
-                      >
+                      <button className="btn-primary text-xs py-2" onClick={() => doApprove(p.id)}>
                         Aprobar
                       </button>
                       <button
@@ -144,7 +244,7 @@ export default function AdminOrdersPage() {
                     className="btn-outline text-xs py-2"
                     onClick={() => setExpanded(expanded === p.id ? null : p.id)}
                   >
-                    {expanded === p.id ? "Ocultar" : "Ver datos"}
+                    {expanded === p.id ? "Ocultar comprobante" : "Ver comprobante"}
                   </button>
                 </div>
               </div>
@@ -159,7 +259,7 @@ export default function AdminOrdersPage() {
                   <div className="font-semibold text-brand-green break-all">{p.reference || "—"}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-gray-500">Monto declarado</div>
+                  <div className="text-xs text-gray-500">Monto declarado (fijo)</div>
                   <div className="font-semibold">
                     {p.currency} {p.amount}
                   </div>
@@ -171,6 +271,14 @@ export default function AdminOrdersPage() {
                   </div>
                 </div>
               </div>
+
+              {/* Vista previa siempre visible si hay imagen */}
+              {p.proofs && p.proofs.length > 0 && (
+                <div className="border-t border-brand-border pt-3">
+                  <p className="text-xs text-gray-500 mb-2">Comprobante adjunto</p>
+                  {(expanded === p.id || true) && <ProofViewer proofs={p.proofs} />}
+                </div>
+              )}
 
               {expanded === p.id && (
                 <div className="text-sm bg-brand-dark/50 rounded-lg p-3 space-y-2">
@@ -190,19 +298,6 @@ export default function AdminOrdersPage() {
                       {new Date(p.reviewed_at).toLocaleString("es")}
                     </div>
                   )}
-                  <div>
-                    <span className="text-gray-500">Archivos: </span>
-                    {p.proofs?.length
-                      ? p.proofs.map((f) => (
-                          <span key={f.id} className="inline-block mr-2 text-brand-green">
-                            {f.original_filename || `Comprobante #${f.id}`}
-                          </span>
-                        ))
-                      : "Sin archivo listado (revisar en backend)"}
-                  </div>
-                  <p className="text-xs text-gray-500">
-                    Archivo privado: GET /api/v1/payments/proofs/&#123;id&#125;/file/
-                  </p>
                 </div>
               )}
             </div>

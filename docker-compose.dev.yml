@@ -65,6 +65,7 @@ services:
     volumes:
       - ./backend:/app
       - private_media_dev:/app/private_media
+      - media_dev:/app/media
     restart: unless-stopped
 
   worker:
@@ -89,6 +90,7 @@ services:
     volumes:
       - ./backend:/app
       - private_media_dev:/app/private_media
+      - media_dev:/app/media
     restart: unless-stopped
 
   beat:

@@ -322,19 +322,22 @@ export default function AccountPage() {
                   />
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">Monto</label>
+                  <label className="block text-xs text-gray-400 mb-1">Monto (no editable)</label>
                   <input
-                    className="input-field opacity-80"
+                    className="input-field opacity-60 cursor-not-allowed"
                     value={proofForm.amount}
                     readOnly
+                    disabled
                   />
+                  <p className="text-[11px] text-gray-500 mt-1">Coincide con el total del pedido.</p>
                 </div>
                 <div>
-                  <label className="block text-xs text-gray-400 mb-1">Moneda</label>
+                  <label className="block text-xs text-gray-400 mb-1">Moneda (no editable)</label>
                   <input
-                    className="input-field opacity-80"
+                    className="input-field opacity-60 cursor-not-allowed"
                     value={proofForm.currency}
                     readOnly
+                    disabled
                   />
                 </div>
               </div>

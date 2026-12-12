@@ -139,6 +139,13 @@ MEDIA_URL = "/media/"
 PRIVATE_MEDIA_ROOT = BASE_DIR / "private_media"
 PRIVATE_MEDIA_URL = "/private-media/"
 
+# Almacenamiento privado (comprobantes de pago, etc.)
+# Usar desde FileField(storage=...) en models sensibles.
+def _private_media_storage():
+    from django.core.files.storage import FileSystemStorage
+    return FileSystemStorage(location=str(PRIVATE_MEDIA_ROOT), base_url=None)
+
+
 DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
 
 # ---------------------------------------------------------------------------

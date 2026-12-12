@@ -1,5 +1,8 @@
 "use client";
 
+import { useAuthStore } from "@/store/auth";
+import { isAdmin } from "@/types";
+
 import { useEffect, useState } from "react";
 import { getStock, getLowStock, adjustStock } from "@/lib/api";
 
@@ -15,6 +18,8 @@ interface StockRow {
 }
 
 export default function AdminInventoryPage() {
+  const user = useAuthStore((s) => s.user);
+  const adminOnly = isAdmin(user);
   const [rows, setRows] = useState<StockRow[]>([]);
   const [lowOnly, setLowOnly] = useState(false);
   const [adjustId, setAdjustId] = useState<number | null>(null);
@@ -57,7 +62,11 @@ export default function AdminInventoryPage() {
         {msg && <span className="text-sm text-brand-green">{msg}</span>}
       </div>
 
-      {adjustId != null && (
+      {!adminOnly && (
+        <p className="text-xs text-gray-500 mb-4">Solo el administrador puede modificar el inventario. Puedes consultar existencias.</p>
+      )}
+
+      {adminOnly && adjustId != null && (
         <div className="card mb-6 space-y-3 max-w-md">
           <h3 className="font-bold">Ajustar stock #{adjustId}</h3>
           <input type="number" className="input-field" placeholder="Delta (+/-)" value={delta} onChange={(e) => setDelta(Number(e.target.value))} />
@@ -94,9 +103,13 @@ export default function AdminInventoryPage() {
                 </td>
                 <td className="py-2 pr-3">{r.minimum_quantity}</td>
                 <td className="py-2">
-                  <button className="text-xs text-brand-green hover:underline" onClick={() => setAdjustId(r.id)}>
-                    Ajustar
-                  </button>
+                  {adminOnly ? (
+                    <button className="text-xs text-brand-green hover:underline" onClick={() => setAdjustId(r.id)}>
+                      Ajustar
+                    </button>
+                  ) : (
+                    <span className="text-xs text-gray-600">—</span>
+                  )}
                 </td>
               </tr>
             ))}

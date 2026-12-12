@@ -3,7 +3,7 @@ from rest_framework.decorators import action
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import serializers
-from accounts.permissions import IsSeller
+from accounts.permissions import IsSeller, IsAdmin
 from audit.services import log_event
 from .models import Stock, StockMovement, StockAdjustment
 from .services import adjust_stock
@@ -39,12 +39,19 @@ class StockMovementSerializer(serializers.ModelSerializer):
 
 class StockViewSet(viewsets.ReadOnlyModelViewSet):
     permission_classes = [IsAuthenticated, IsSeller]
+
+    def get_permissions(self):
+        # Solo ADMIN puede ajustar inventario; SELLER solo consulta
+        if getattr(self, "action", None) == "adjust":
+            return [IsAuthenticated(), IsAdmin()]
+        return [IsAuthenticated(), IsSeller()]
+
     serializer_class = StockSerializer
     queryset = Stock.objects.select_related("product").order_by("product__name")
     filterset_fields = ("product",)
     search_fields = ("product__name", "product__sku")
 
-    @action(detail=True, methods=["post"])
+    @action(detail=True, methods=["post"], permission_classes=[IsAuthenticated, IsAdmin])
     def adjust(self, request, pk=None):
         stock = self.get_object()
         try:

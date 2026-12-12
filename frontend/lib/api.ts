@@ -98,6 +98,21 @@ export const getOrders = () => api.get("/orders/");
 export const getOrder = (id: number) => api.get(`/orders/${id}/`);
 
 // Payments
+/** Descarga comprobante privado con JWT y devuelve object URL */
+export async function fetchProofBlobUrl(proofId: number): Promise<string> {
+  const token =
+    typeof window !== "undefined" ? localStorage.getItem("access_token") : null;
+  const base = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000/api/v1";
+  const res = await fetch(`${base}/payments/proofs/${proofId}/file/`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (!res.ok) {
+    throw new Error(`No se pudo cargar el comprobante (${res.status})`);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
 export const uploadProof = (formData: FormData) =>
   api.post("/payments/proofs/", formData, {
     headers: { "Content-Type": "multipart/form-data" },

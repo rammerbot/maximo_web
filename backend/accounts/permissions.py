@@ -41,3 +41,14 @@ class IsAuthenticatedOrReadOnlyStrict(BasePermission):
         if request.method in SAFE_METHODS:
             return True
         return bool(request.user and request.user.is_authenticated)
+
+
+class IsAdmin(BasePermission):
+    """Only ADMIN role or Django superuser."""
+    def has_permission(self, request, view):
+        u = request.user
+        if not u or not u.is_authenticated:
+            return False
+        if getattr(u, "is_superuser", False):
+            return True
+        return getattr(u, "role", None) == "ADMIN"

@@ -119,9 +119,19 @@ class PaymentProofSerializer(serializers.ModelSerializer):
 
 
 class PaymentProofReadSerializer(serializers.ModelSerializer):
+    file_url = serializers.SerializerMethodField()
+    is_image = serializers.SerializerMethodField()
+
     class Meta:
         model = PaymentProof
-        fields = ("id", "original_filename", "uploaded_at")
+        fields = ("id", "original_filename", "uploaded_at", "file_url", "is_image")
+
+    def get_file_url(self, obj):
+        return f"/api/v1/payments/proofs/{obj.pk}/file/"
+
+    def get_is_image(self, obj):
+        name = (obj.original_filename or obj.file.name or "").lower()
+        return name.endswith((".jpg", ".jpeg", ".png", ".gif", ".webp"))
 
 
 class PaymentSerializer(serializers.ModelSerializer):

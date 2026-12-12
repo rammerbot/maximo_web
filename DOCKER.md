@@ -78,6 +78,12 @@ nano backend/.env
 # → CORS_ALLOWED_ORIGINS=https://tudominio.com
 
 docker compose -f docker-compose.ubuntu.yml up --build -d
+
+# Tras el primer arranque:
+docker compose -f docker-compose.ubuntu.yml exec backend python manage.py createsuperuser
+docker compose -f docker-compose.ubuntu.yml exec backend python manage.py refresh_bcv_rate
+docker compose -f docker-compose.ubuntu.yml exec backend python manage.py seed_demo   # opcional
+
 ```
 
 ---
@@ -101,3 +107,16 @@ En producción no se usa `-v` (se perderían datos). Hay que cambiar la contrase
 - Los archivos `.env` y `backend/.env` están en `.gitignore`.
 - Nunca subas secretos al repositorio.
 - En producción usa contraseñas fuertes y, idealmente, un secrets manager.
+
+
+## Volúmenes (producción)
+
+| Volumen | Ruta en contenedor | Contenido |
+|---------|-------------------|-----------|
+| `postgres_data` | `/var/lib/postgresql/data` | Base de datos |
+| `redis_data` | `/data` | Redis AOF |
+| `private_media` | `/app/private_media` | Comprobantes de pago (privados) |
+| `media_data` | `/app/media` | Imágenes de productos |
+| `static_files` | `/app/staticfiles` | Static de Django |
+
+**Importante:** sin estos volúmenes los archivos subidos se pierden al recrear contenedores.

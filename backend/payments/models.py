@@ -1,7 +1,16 @@
 from django.db import models
 from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from sales.models import Order
 import uuid
+
+
+def private_proof_storage():
+    """Archivos de comprobante fuera del MEDIA público."""
+    return FileSystemStorage(
+        location=str(settings.PRIVATE_MEDIA_ROOT),
+        base_url=None,
+    )
 
 
 class Payment(models.Model):
@@ -38,6 +47,9 @@ class PaymentProof(models.Model):
     payment = models.ForeignKey(
         Payment, on_delete=models.CASCADE, related_name="proofs"
     )
-    file = models.FileField(upload_to=proof_upload_path)
+    file = models.FileField(
+        upload_to=proof_upload_path,
+        storage=private_proof_storage,
+    )
     uploaded_at = models.DateTimeField(auto_now_add=True)
     original_filename = models.CharField(max_length=255, blank=True)
