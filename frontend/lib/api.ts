@@ -96,7 +96,7 @@ export const checkout = (payload: {
       : {},
   });
 
-export const getOrders = () => api.get("/orders/");
+export const getOrders = (params?: Record<string, string | number | undefined>) => api.get("/orders/", { params });
 export const getOrder = (id: number) => api.get(`/orders/${id}/`);
 
 // Payments
@@ -121,11 +121,17 @@ export const uploadProof = (formData: FormData) =>
   });
 
 // Exchange rate
-export const getCurrentRate = () => api.get("/exchange-rate/current/");
+export const getCurrentRate = (refresh = false) =>
+  api.get("/exchange-rate/current/", {
+    params: refresh ? { refresh: "1" } : {},
+    timeout: 60000,
+  });
+export const refreshExchangeRate = () =>
+  api.post("/exchange-rate/current/", {}, { timeout: 60000 });
 
 // Admin
 export const getDashboard = () => api.get("/admin/dashboard/");
-export const getStock = (params?: Record<string, string>) => api.get("/admin/stock/", { params });
+export const getStock = (params?: Record<string, string | number | undefined>) => api.get("/admin/stock/", { params });
 export const getLowStock = () => api.get("/admin/stock/low/");
 export const adjustStock = (id: number, delta: number, reason: string) =>
   api.post(`/admin/stock/${id}/adjust/`, { delta, reason });
