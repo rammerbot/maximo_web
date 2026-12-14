@@ -41,22 +41,28 @@ export default function AdminProductsPage() {
   const [err, setErr] = useState("");
   const [showInactive, setShowInactive] = useState(true);
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [page, setPage] = useState(1);
+  const [count, setCount] = useState(0);
+  const pageSize = 25;
 
   const load = () => {
-    getProducts({})
-      .then((r) => setProducts(r.data.results || r.data || []))
+    getProducts({ page: String(page), page_size: String(pageSize) })
+      .then((r) => {
+        setProducts(r.data.results || r.data || []);
+        setCount(r.data.count ?? (r.data.results || r.data || []).length);
+      })
       .catch(console.error);
-    getCategories()
+    getCategories({ page_size: "100" })
       .then((r) => setCategories(r.data.results || r.data || []))
       .catch(console.error);
     getBrands()
-      .then((r) => setBrands(r.data.results || r.data || []))
+      .then((r) => setBrands(r.data.results || (Array.isArray(r.data) ? r.data : r.data.results) || []))
       .catch(console.error);
   };
 
   useEffect(() => {
     load();
-  }, []);
+  }, [page]);
 
   const submit = async () => {
     setMsg("");
@@ -113,7 +119,7 @@ export default function AdminProductsPage() {
           : (p as { brand?: number }).brand || ""
       ),
       cost_usd: "0",
-      price_usd: p.price_usd,
+      price_usd: String(p.price_usd ?? "0"),
       is_active: p.is_active,
       initial_stock: 0,
       minimum_quantity: p.stock?.minimum_quantity ?? 0,
@@ -384,6 +390,14 @@ export default function AdminProductsPage() {
         </table>
         {!visible.length && <p className="text-center text-gray-500 py-8 text-sm">No hay productos.</p>}
       </div>
+
+      {count > pageSize && (
+        <div className="flex justify-center items-center gap-3 mt-6">
+          <button type="button" className="btn-outline text-xs disabled:opacity-40" disabled={page <= 1} onClick={() => setPage((x) => Math.max(1, x - 1))}>Anterior</button>
+          <span className="text-xs text-gray-400">{page} / {Math.max(1, Math.ceil(count / pageSize))}</span>
+          <button type="button" className="btn-outline text-xs disabled:opacity-40" disabled={page * pageSize >= count} onClick={() => setPage((x) => x + 1)}>Siguiente</button>
+        </div>
+      )}
     </div>
   );
 }

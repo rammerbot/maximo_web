@@ -63,13 +63,15 @@ export const register = (payload: Record<string, unknown>) =>
 export const getMe = () => api.get("/auth/me/");
 
 // Catalog
-export const getProducts = (params?: Record<string, string>) =>
+export const getProducts = (params?: Record<string, string | number | undefined>) =>
   api.get("/products/", { params });
 
 export const getProduct = (id: number | string) => api.get(`/products/${id}/`);
 
-export const getCategories = () => api.get("/categories/");
-export const getBrands = () => api.get("/brands/");
+export const getCategories = (params?: Record<string, string | number | undefined>) =>
+  api.get("/categories/", { params });
+export const getBrands = (params?: Record<string, string | number | undefined>) =>
+  api.get("/brands/", { params: { page_size: 100, ...params } });
 export const createBrand = (data: Record<string, unknown>) => api.post("/brands/", data);
 
 // Cart
@@ -136,10 +138,10 @@ export const updateProduct = (id: number, data: FormData | Record<string, unknow
   return api.patch(`/products/${id}/`, data);
 };
 export const deactivateProduct = (id: number) => api.delete(`/products/${id}/`);
-export const getSellerOrders = () => api.get("/seller/orders/");
+export const getSellerOrders = (params?: Record<string, string | number>) => api.get("/seller/orders/", { params });
 export const updateOrderStatus = (id: number, status: string, note?: string) =>
   api.post(`/seller/orders/${id}/status/`, { status, note });
-export const getSellerPayments = () => api.get("/seller/payments/");
+export const getSellerPayments = (params?: Record<string, string | number>) => api.get("/seller/payments/", { params });
 export const approvePayment = (id: number, note?: string) =>
   api.post(`/seller/payments/${id}/approve/`, { note });
 export const rejectPayment = (id: number, note?: string) =>

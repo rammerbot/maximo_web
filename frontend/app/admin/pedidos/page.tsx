@@ -138,8 +138,8 @@ export default function AdminOrdersPage() {
   const [expanded, setExpanded] = useState<number | null>(null);
 
   const load = () => {
-    getSellerOrders().then((r) => setOrders(r.data.results || r.data || [])).catch(console.error);
-    getSellerPayments()
+    getSellerOrders({ page_size: 50 }).then((r) => setOrders(r.data.results || r.data || [])).catch(console.error);
+    getSellerPayments({ page_size: 50 })
       .then((r) => setPayments(r.data.results || r.data || []))
       .catch(console.error);
   };

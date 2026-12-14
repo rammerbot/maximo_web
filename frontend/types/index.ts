@@ -1,3 +1,17 @@
+/** Respuesta paginada estándar de DRF */
+export interface Paginated<T> {
+  count: number;
+  next: string | null;
+  previous: string | null;
+  results: T[];
+}
+
+/** Convierte id/precio de API a string seguro para formularios */
+export function asFormString(value: unknown, fallback = ""): string {
+  if (value == null || value === "") return fallback;
+  return String(value);
+}
+
 export interface User {
   id: number;
   username: string;

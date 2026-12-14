@@ -9,11 +9,14 @@ import { useExchangeRate } from "@/lib/useExchangeRate";
 interface Props {
   product: Product;
   onAdd?: (id: number) => void;
+  /** Si el padre ya tiene la tasa, evita lógica extra por tarjeta */
+  rate?: number | null;
 }
 
-export default function ProductCard({ product, onAdd }: Props) {
+export default function ProductCard({ product, onAdd, rate: rateProp }: Props) {
   const available = product.stock?.available_quantity ?? product.stock?.quantity ?? null;
-  const { rate } = useExchangeRate();
+  const { rate: rateHook } = useExchangeRate();
+  const rate = rateProp !== undefined ? rateProp : rateHook;
 
   return (
     <div className="card group flex flex-col h-full">

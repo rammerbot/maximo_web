@@ -106,6 +106,13 @@ La tasa usada en el checkout se **congela en el pedido** (`exchange_rate_value`)
 
 ## Documentación
 
+- **[docs/PROJECT.md](docs/PROJECT.md)** — guía completa (backend, frontend, BD, flujos) para developers
+- [docs/BACKEND.md](docs/BACKEND.md) — API resumida
+- [docs/database-er.mmd](docs/database-er.mmd) — diagrama ER
+- [DOCKER.md](DOCKER.md) — entornos Docker
+
+## Documentación
+
 - [docs/BACKEND.md](docs/BACKEND.md) — endpoints, apps, flujo de compra
 - [docs/database-er.mmd](docs/database-er.mmd) — diagrama ER ([mermaid.live](https://mermaid.live))
 - [DOCKER.md](DOCKER.md) — variables de entorno y compose
@@ -141,3 +148,8 @@ cp backend/.env.example backend/.env
 docker compose -f docker-compose.ubuntu.yml up --build -d
 docker compose -f docker-compose.ubuntu.yml exec backend python manage.py seed_demo
 ```
+
+
+## Paginación
+
+Las listas del API usan `?page=` y `?page_size=` (máx. 100). El catálogo del frontend pide de 12 en 12.

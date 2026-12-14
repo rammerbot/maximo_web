@@ -7,6 +7,8 @@ from .services import ensure_current_rate, get_current_rate, refresh_official_ra
 
 
 class CurrentRateView(APIView):
+    # Público y cacheable: no aplicar throttle global (evita 429 en catálogo)
+    throttle_classes = []
     """
     GET  → tasa vigente (DB; si no hay, consulta BCV oficial).
     POST → fuerza refresco desde BCV (staff/seller vía JWT opcional; abierto con throttle implícito de red).
