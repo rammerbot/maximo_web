@@ -64,7 +64,7 @@ export default function ProductDetailPage() {
     );
   }
 
-  const price = parseFloat(product.price_usd).toFixed(2);
+  // precio vía DualPrice / formatUsd (acepta string | number)
   const available = product.stock?.available_quantity ?? product.stock?.quantity ?? null;
 
   return (
