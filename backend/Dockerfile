@@ -19,18 +19,21 @@ WORKDIR /app
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libpq5 \
     && rm -rf /var/lib/apt/lists/* \
-    && groupadd -r appuser && useradd -r -g appuser appuser
+    && groupadd -r appuser \
+    && useradd -r -m -d /home/appuser -g appuser appuser
 
 COPY --from=builder /root/.local /home/appuser/.local
-ENV PATH=/home/appuser/.local/bin:$PATH
+ENV PATH=/home/appuser/.local/bin:$PATH \
+    HOME=/home/appuser
 
 COPY --chown=appuser:appuser . .
 RUN mkdir -p /app/private_media /app/media /app/staticfiles \
-    && chown -R appuser:appuser /app
+    && chown -R appuser:appuser /app /home/appuser \
+    && chmod +x /app/entrypoint.sh
 
 USER appuser
 
 EXPOSE 8000
 
-# Default command for production (override in compose for worker/beat)
-CMD ["gunicorn", "config.wsgi:application", "--bind", "0.0.0.0:8000", "--workers", "3", "--timeout", "120"]
+ENTRYPOINT ["/app/entrypoint.sh"]
+CMD []
