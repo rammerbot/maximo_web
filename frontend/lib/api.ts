@@ -24,12 +24,17 @@ api.interceptors.request.use((config) => {
   return config;
 });
 
-// Auto refresh on 401
+// Auto refresh on 401 (solo en cliente; evita fallos en SSR/build)
 api.interceptors.response.use(
   (res) => res,
   async (error) => {
     const original = error.config;
-    if (error.response?.status === 401 && !original._retry) {
+    if (
+      typeof window !== "undefined" &&
+      error.response?.status === 401 &&
+      original &&
+      !original._retry
+    ) {
       original._retry = true;
       try {
         const refresh = localStorage.getItem("refresh_token");
@@ -44,7 +49,7 @@ api.interceptors.response.use(
       } catch {
         localStorage.removeItem("access_token");
         localStorage.removeItem("refresh_token");
-        if (typeof window !== "undefined") window.location.href = "/auth/login";
+        window.location.href = "/auth/login";
       }
     }
     return Promise.reject(error);

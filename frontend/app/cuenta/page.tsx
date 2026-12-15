@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, Suspense } from "react";
 import { useAuthStore } from "@/store/auth";
 import { useRouter, useSearchParams } from "next/navigation";
 import { getOrders, uploadProof, getMe } from "@/lib/api";
@@ -20,7 +20,7 @@ const statusLabels: Record<string, string> = {
   CANCELLED: "Cancelado",
 };
 
-export default function AccountPage() {
+function AccountContent() {
   const { user, isAuthenticated, logout, setUser, fetchUser } = useAuthStore();
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -377,5 +377,19 @@ export default function AccountPage() {
         </>
       )}
     </div>
+  );
+}
+
+export default function AccountPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-7xl mx-auto px-4 py-20 text-gray-400">
+          Cargando cuenta...
+        </div>
+      }
+    >
+      <AccountContent />
+    </Suspense>
   );
 }
