@@ -32,3 +32,20 @@ curl -sI https://api.maximiliano2024.com/api/v1/exchange-rate/current/
 Raíz y `backend/.env` deben usar el **mismo** DB_NAME, DB_USER, DB_PASSWORD que el volumen de Postgres.
 
 Nginx API: `proxy_pass http://127.0.0.1:8100;` con BACKEND_PORT=8100.
+
+## SSL redirect detrás de nginx (301 en bucle)
+
+En `backend/config/settings.py` (production/staging):
+
+```python
+SECURE_PROXY_SSL_HEADER = ("HTTP_X_FORWARDED_PROTO", "https")
+USE_X_FORWARDED_HOST = True
+```
+
+Nginx debe enviar `proxy_set_header X-Forwarded-Proto $scheme;`.
+
+Comprobar:
+```bash
+curl -sI https://api.maximiliano2024.com/api/v1/exchange-rate/current/
+# Esperado: HTTP/1.1 200 (no 301 a la misma URL)
+```

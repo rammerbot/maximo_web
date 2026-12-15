@@ -83,7 +83,7 @@ services:
       test:
         [
           "CMD-SHELL",
-          "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/exchange-rate/current/')\" || exit 1",
+          "python -c \"import urllib.request; r=urllib.request.Request('http://127.0.0.1:8000/api/v1/exchange-rate/current/', headers={'X-Forwarded-Proto':'https','Host':'localhost'}); urllib.request.urlopen(r)\" || exit 1",
         ]
       interval: 30s
       timeout: 10s
