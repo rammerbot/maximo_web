@@ -121,5 +121,16 @@ urlpatterns += [
     ),
 ]
 
-if settings.DEBUG:
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+# Imágenes de producto (MEDIA_ROOT). En producción DEBUG=False y static() no aplica;
+# sin esta ruta /media/ devuelve 404 aunque el archivo exista en el volumen.
+# private_media NO se expone aquí (comprobantes solo por vista autenticada).
+from django.urls import re_path
+from django.views.static import serve as media_serve
+
+urlpatterns += [
+    re_path(
+        r"^media/(?P<path>.*)$",
+        media_serve,
+        {"document_root": settings.MEDIA_ROOT},
+    ),
+]
