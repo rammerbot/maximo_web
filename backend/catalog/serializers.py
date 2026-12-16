@@ -53,6 +53,7 @@ class MotorcycleModelSerializer(serializers.ModelSerializer):
 
 
 class ProductSerializer(serializers.ModelSerializer):
+    """Lectura pública: sin costo ni detalle interno de inventario."""
     category_name = serializers.CharField(source="category.name", read_only=True)
     brand_name = serializers.CharField(source="brand.name", read_only=True, default=None)
     stock = serializers.SerializerMethodField()
@@ -62,7 +63,7 @@ class ProductSerializer(serializers.ModelSerializer):
         model = Product
         fields = (
             "id", "sku", "name", "description", "category", "category_name",
-            "brand", "brand_name", "cost_usd", "price_usd", "image",
+            "brand", "brand_name", "price_usd", "image",
             "is_active", "created_at", "updated_at", "stock",
         )
         read_only_fields = ("created_at", "updated_at")
@@ -79,10 +80,38 @@ class ProductSerializer(serializers.ModelSerializer):
     def get_stock(self, obj):
         if hasattr(obj, "stock") and obj.stock:
             s = obj.stock
+            reserved = getattr(s, "reserved_quantity", 0) or 0
+            available = getattr(s, "available_quantity", None)
+            if available is None:
+                available = (s.quantity or 0) - reserved
+            return {
+                "available_quantity": max(0, int(available)),
+                "in_stock": int(available) > 0,
+            }
+        return {"available_quantity": 0, "in_stock": False}
+
+
+class ProductSellerSerializer(ProductSerializer):
+    """Lectura para seller/admin: incluye costo y stock interno."""
+
+    class Meta(ProductSerializer.Meta):
+        fields = (
+            "id", "sku", "name", "description", "category", "category_name",
+            "brand", "brand_name", "cost_usd", "price_usd", "image",
+            "is_active", "created_at", "updated_at", "stock",
+        )
+
+    def get_stock(self, obj):
+        if hasattr(obj, "stock") and obj.stock:
+            s = obj.stock
+            reserved = getattr(s, "reserved_quantity", 0) or 0
+            available = getattr(s, "available_quantity", None)
+            if available is None:
+                available = (s.quantity or 0) - reserved
             return {
                 "quantity": s.quantity,
-                "reserved_quantity": getattr(s, "reserved_quantity", 0),
-                "available_quantity": getattr(s, "available_quantity", s.quantity - getattr(s, "reserved_quantity", 0)),
+                "reserved_quantity": reserved,
+                "available_quantity": available,
                 "minimum_quantity": s.minimum_quantity,
             }
         return None

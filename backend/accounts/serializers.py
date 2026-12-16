@@ -16,6 +16,10 @@ class RegisterSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("id",)
 
+    def validate_password(self, value):
+        validate_password(value)
+        return value
+
     def create(self, data):
         nid = data.pop("national_id")
         phone = data.pop("phone", "")

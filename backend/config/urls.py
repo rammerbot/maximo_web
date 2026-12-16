@@ -2,7 +2,11 @@ from django.conf import settings
 from django.conf.urls.static import static
 from django.contrib import admin
 from django.urls import path, include
-from rest_framework.routers import DefaultRouter
+from rest_framework.decorators import api_view, permission_classes
+from rest_framework.permissions import AllowAny, IsAdminUser
+from rest_framework.response import Response
+from rest_framework.routers import SimpleRouter
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework_simplejwt.views import (
     TokenObtainPairView,
     TokenRefreshView,
@@ -31,7 +35,44 @@ from core.dashboard import DashboardStatsView
 from inventory.views import StockViewSet, StockMovementViewSet
 from audit.views import AuditEventViewSet
 
-router = DefaultRouter()
+
+class AuthThrottle(AnonRateThrottle):
+    scope = "auth"
+
+
+class ThrottledTokenObtainPairView(TokenObtainPairView):
+    throttle_classes = [AuthThrottle]
+
+
+class ThrottledTokenRefreshView(TokenRefreshView):
+    throttle_classes = [AuthThrottle]
+
+
+@api_view(["GET"])
+@permission_classes([AllowAny])
+def api_root(request, format=None):
+    """Índice público: solo recursos de tienda (sin rutas admin/seller)."""
+    def abs_url(path: str) -> str:
+        return request.build_absolute_uri(path)
+
+    return Response(
+        {
+            "products": abs_url("/api/v1/products/"),
+            "categories": abs_url("/api/v1/categories/"),
+            "brands": abs_url("/api/v1/brands/"),
+            "motorcycle-brands": abs_url("/api/v1/motorcycle-brands/"),
+            "motorcycle-models": abs_url("/api/v1/motorcycle-models/"),
+            "exchange-rate": abs_url("/api/v1/exchange-rate/current/"),
+            "auth": {
+                "register": abs_url("/api/v1/auth/register/"),
+                "token": abs_url("/api/v1/auth/token/"),
+                "refresh": abs_url("/api/v1/auth/token/refresh/"),
+            },
+        }
+    )
+
+
+router = SimpleRouter()
 router.register("addresses", AddressViewSet, basename="addresses")
 router.register("products", ProductViewSet, basename="products")
 router.register("categories", CategoryViewSet, basename="categories")
@@ -50,8 +91,8 @@ router.register("admin/audit", AuditEventViewSet, basename="admin-audit")
 urlpatterns = [
     path("admin/", admin.site.urls),
     path("api/v1/auth/register/", RegisterView.as_view()),
-    path("api/v1/auth/token/", TokenObtainPairView.as_view(), name="token_obtain_pair"),
-    path("api/v1/auth/token/refresh/", TokenRefreshView.as_view()),
+    path("api/v1/auth/token/", ThrottledTokenObtainPairView.as_view(), name="token_obtain_pair"),
+    path("api/v1/auth/token/refresh/", ThrottledTokenRefreshView.as_view()),
     path("api/v1/auth/token/blacklist/", TokenBlacklistView.as_view()),
     path("api/v1/auth/me/", MeView.as_view()),
     path("api/v1/auth/change-password/", ChangePasswordView.as_view()),
@@ -60,10 +101,24 @@ urlpatterns = [
     path("api/v1/payments/proofs/<int:proof_id>/file/", PrivateProofView.as_view()),
     path("api/v1/exchange-rate/current/", CurrentRateView.as_view()),
     path("api/v1/admin/dashboard/", DashboardStatsView.as_view()),
+    path("api/v1/", api_root, name="api-root"),
     path("api/v1/", include(router.urls)),
-    path("api/schema/", SpectacularAPIView.as_view(), name="schema"),
-    path("api/docs/", SpectacularSwaggerView.as_view(url_name="schema"), name="swagger-ui"),
-    path("api/redoc/", SpectacularRedocView.as_view(url_name="schema"), name="redoc"),
+]
+
+# Documentación OpenAPI solo para staff/admin (JWT o sesión)
+_docs_perm = [IsAdminUser]
+urlpatterns += [
+    path("api/schema/", SpectacularAPIView.as_view(permission_classes=_docs_perm), name="schema"),
+    path(
+        "api/docs/",
+        SpectacularSwaggerView.as_view(url_name="schema", permission_classes=_docs_perm),
+        name="swagger-ui",
+    ),
+    path(
+        "api/redoc/",
+        SpectacularRedocView.as_view(url_name="schema", permission_classes=_docs_perm),
+        name="redoc",
+    ),
 ]
 
 if settings.DEBUG:

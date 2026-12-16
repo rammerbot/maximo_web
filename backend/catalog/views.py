@@ -8,7 +8,7 @@ from inventory.models import Stock
 from audit.services import log_event
 from .models import Product, Category, Brand, MotorcycleBrand, MotorcycleModel
 from .serializers import (
-    ProductSerializer, ProductWriteSerializer, CategorySerializer,
+    ProductSerializer, ProductSellerSerializer, ProductWriteSerializer, CategorySerializer,
     BrandSerializer, MotorcycleBrandSerializer, MotorcycleModelSerializer,
 )
 
@@ -35,6 +35,13 @@ class ProductViewSet(viewsets.ModelViewSet):
     def get_serializer_class(self):
         if self.action in ("create", "update", "partial_update"):
             return ProductWriteSerializer
+        user = self.request.user
+        if user.is_authenticated and (
+            getattr(user, "role", None) in ("SELLER", "ADMIN")
+            or getattr(user, "is_staff", False)
+            or getattr(user, "is_superuser", False)
+        ):
+            return ProductSellerSerializer
         return ProductSerializer
 
     def get_permissions(self):

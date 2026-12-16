@@ -4,7 +4,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from django.contrib.auth.password_validation import validate_password
 from audit.services import log_event
-from .permissions import IsSeller
+from .permissions import IsSeller, IsAdmin
 from .serializers import (
     RegisterSerializer, MeSerializer, ChangePasswordSerializer,
     SellerCreateSerializer, UserAdminSerializer,
@@ -64,8 +64,8 @@ class ChangePasswordView(APIView):
 
 
 class SellerUserViewSet(viewsets.ModelViewSet):
-    """Admin/Seller management of seller accounts."""
-    permission_classes = [IsSeller]
+    """Gestión de usuarios: solo ADMIN (listado/alta/edición)."""
+    permission_classes = [IsAdmin]
     http_method_names = ["get", "post", "patch", "head", "options"]
 
     def get_queryset(self):

@@ -62,6 +62,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # CORS antes de Security: respuestas de redirect/error también llevan headers CORS
     "corsheaders.middleware.CorsMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -170,11 +171,11 @@ REST_FRAMEWORK = {
         "rest_framework.throttling.UserRateThrottle",
     ],
     "DEFAULT_THROTTLE_RATES": {
-        "anon": "120/minute",
-        "user": "600/minute",
-        "auth": "10/minute",
-        "checkout": "20/hour",
-        "payment_proof": "15/hour",
+        "anon": "60/minute",
+        "user": "300/minute",
+        "auth": "8/minute",
+        "checkout": "15/hour",
+        "payment_proof": "10/hour",
     },
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
 }
