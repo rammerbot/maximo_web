@@ -30,11 +30,31 @@ class PaymentProofSerializer(serializers.ModelSerializer):
         )
         read_only_fields = ("id", "uploaded_at", "original_filename")
 
+    ALLOWED_PROOF_CONTENT_TYPES = {
+        "image/jpeg",
+        "image/png",
+        "image/webp",
+        "application/pdf",
+    }
+    ALLOWED_PROOF_EXTENSIONS = {".jpg", ".jpeg", ".png", ".webp", ".pdf"}
+
     def validate_file(self, f):
-        # basic size check; MIME validated in view if needed
         max_mb = 8
         if f.size > max_mb * 1024 * 1024:
             raise serializers.ValidationError(f"Archivo máximo {max_mb} MB.")
+        name = (getattr(f, "name", "") or "").lower()
+        ext = "." + name.rsplit(".", 1)[-1] if "." in name else ""
+        if ext not in self.ALLOWED_PROOF_EXTENSIONS:
+            raise serializers.ValidationError(
+                "Formato no permitido. Use JPG, PNG, WEBP o PDF."
+            )
+        content_type = (getattr(f, "content_type", None) or "").lower()
+        if content_type and content_type not in self.ALLOWED_PROOF_CONTENT_TYPES:
+            # Algunos clientes envían application/octet-stream; la extensión ya filtró
+            if content_type not in ("application/octet-stream", "binary/octet-stream"):
+                raise serializers.ValidationError(
+                    "Tipo de archivo no permitido."
+                )
         return f
 
     @transaction.atomic
@@ -46,6 +66,7 @@ class PaymentProofSerializer(serializers.ModelSerializer):
             .first()
         )
         if not order:
+            # Mismo mensaje si no existe o no es del usuario (anti-enumeración IDOR)
             raise serializers.ValidationError("Pedido no encontrado.")
         if order.status not in (
             Order.Status.AWAITING_PROOF,

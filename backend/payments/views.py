@@ -26,9 +26,10 @@ class PaymentProofThrottle(UserRateThrottle):
 
 
 class PaymentProofCreateView(generics.CreateAPIView):
+    """Subida de comprobante: solo autenticados; la propiedad del pedido se valida en el serializer."""
     serializer_class = PaymentProofSerializer
     throttle_classes = [PaymentProofThrottle]
-    permission_classes = [IsOwnerOrSeller]  # will be checked via order ownership in serializer
+    permission_classes = [IsAuthenticated]
 
 
 class PrivateProofView(APIView):
