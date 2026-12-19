@@ -13,6 +13,8 @@ import {
   orderStatusLabel,
   paymentStatusLabel,
 } from "@/lib/labels";
+import ConfirmModal from "@/components/ui/ConfirmModal";
+import { useToast } from "@/components/ui/Toast";
 
 type Proof = {
   id: number;
@@ -210,9 +212,18 @@ export default function AdminOrdersPage() {
   const [payments, setPayments] = useState<PaymentRow[]>([]);
   const [ordersCount, setOrdersCount] = useState(0);
   const [paymentsCount, setPaymentsCount] = useState(0);
-  const [msg, setMsg] = useState("");
-  const [err, setErr] = useState("");
+  const toast = useToast();
   const [tab, setTab] = useState<"pagos" | "pedidos">("pagos");
+  type DialogState =
+    | null
+    | { type: "approve"; paymentId: number }
+    | { type: "reject"; paymentId: number }
+    | { type: "preparing"; order: OrderRow }
+    | { type: "ready_pickup"; order: OrderRow }
+    | { type: "ship"; order: OrderRow }
+    | { type: "pickup"; order: OrderRow }
+    | { type: "delivered"; order: OrderRow };
+  const [dialog, setDialog] = useState<DialogState>(null);
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("pending");
   const [fulfillFilter, setFulfillFilter] = useState<FulfillFilter>("pickup_pending");
   const [expanded, setExpanded] = useState<number | null>(null);
@@ -301,115 +312,131 @@ export default function AdminOrdersPage() {
     return c;
   }, [payments]);
 
-  const doApprove = async (id: number) => {
-    if (!confirm("¿Aprobar este pago y descontar stock?")) return;
+  const errMsg = (e: unknown) => {
+    const ax = e as { response?: { data?: unknown }; message?: string };
+    if (ax.response?.data) {
+      return typeof ax.response.data === "string"
+        ? ax.response.data
+        : JSON.stringify(ax.response.data);
+    }
+    return ax.message || "Error inesperado";
+  };
+
+  const closeDialog = () => setDialog(null);
+
+  const runApprove = async () => {
+    if (!dialog || dialog.type !== "approve") return;
+    const id = dialog.paymentId;
     try {
       await approvePayment(id, "Aprobado desde panel");
-      setMsg(`Pago nº ${id} aprobado — stock descontado`);
-      setErr("");
+      toast.success(`Pago nº ${id} aprobado. Se descontó el stock.`, "Pago aprobado");
+      closeDialog();
       load();
-    } catch (e: unknown) {
-      const ax = e as { response?: { data?: unknown } };
-      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    } catch (e) {
+      toast.error(errMsg(e), "No se pudo aprobar");
     }
   };
 
-  const doReject = async (id: number) => {
-    const note = prompt("Motivo del rechazo:") || "Rechazado";
+  const runReject = async (note?: string) => {
+    if (!dialog || dialog.type !== "reject") return;
+    const id = dialog.paymentId;
     try {
-      await rejectPayment(id, note);
-      setMsg(`Pago nº ${id} rechazado`);
-      setErr("");
+      await rejectPayment(id, note || "Rechazado");
+      toast.info(`Pago nº ${id} rechazado.`, "Pago rechazado");
+      closeDialog();
       load();
-    } catch (e: unknown) {
-      const ax = e as { response?: { data?: unknown } };
-      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    } catch (e) {
+      toast.error(errMsg(e), "No se pudo rechazar");
     }
   };
 
-  const markPreparing = async (o: OrderRow) => {
+  const runPreparing = async () => {
+    if (!dialog || dialog.type !== "preparing") return;
+    const o = dialog.order;
     try {
       await updateOrderStatus(o.id, "PREPARING");
-      setMsg(`Pedido nº ${o.id}: en preparación`);
-      setErr("");
+      toast.success(`Pedido nº ${o.id} marcado en preparación.`, "Estado actualizado");
+      closeDialog();
       load();
-    } catch (e: unknown) {
-      const ax = e as { response?: { data?: unknown } };
-      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    } catch (e) {
+      toast.error(errMsg(e));
     }
   };
 
-  const markReadyPickup = async (o: OrderRow) => {
+  const runReadyPickup = async () => {
+    if (!dialog || dialog.type !== "ready_pickup") return;
+    const o = dialog.order;
     try {
       if (o.status === "PAID") await updateOrderStatus(o.id, "PREPARING");
       await updateOrderStatus(o.id, "READY_PICKUP");
-      setMsg(`Pedido nº ${o.id}: listo para retirar en tienda`);
-      setErr("");
+      toast.success(`Pedido nº ${o.id} listo para retirar en tienda.`, "Listo para retirar");
+      closeDialog();
       load();
-    } catch (e: unknown) {
-      const ax = e as { response?: { data?: unknown } };
-      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    } catch (e) {
+      toast.error(errMsg(e));
     }
   };
 
-  const markShipped = async (o: OrderRow) => {
-    const tracking = prompt("Número de guía del paquete (obligatorio):")?.trim();
-    if (!tracking) {
-      setErr("Debes indicar el número de guía para marcar el envío.");
+  const runShip = async (tracking?: string) => {
+    if (!dialog || dialog.type !== "ship") return;
+    const o = dialog.order;
+    const guide = (tracking || "").trim();
+    if (!guide) {
+      toast.error("Debes indicar el número de guía.");
       return;
     }
     try {
       if (o.status === "PAID") await updateOrderStatus(o.id, "PREPARING");
-      await updateOrderStatus(o.id, "SHIPPED", { tracking_number: tracking });
-      setMsg(`Pedido nº ${o.id} despachado · Guía ${tracking}`);
-      setErr("");
+      await updateOrderStatus(o.id, "SHIPPED", { tracking_number: guide });
+      toast.success(`Pedido nº ${o.id} despachado · Guía ${guide}`, "Enviado");
+      closeDialog();
       load();
-    } catch (e: unknown) {
-      const ax = e as { response?: { data?: unknown } };
-      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    } catch (e) {
+      toast.error(errMsg(e));
     }
   };
 
-  const markPickedUp = async (o: OrderRow) => {
-    const raw = prompt(
-      "Fecha y hora del retiro (dejar vacío = ahora).\nFormato: AAAA-MM-DDTHH:MM",
-      toLocalInputValue()
-    );
-    if (raw === null) return;
-    const picked_up_at = raw.trim() ? new Date(raw).toISOString() : new Date().toISOString();
+  const runPickup = async (raw?: string) => {
+    if (!dialog || dialog.type !== "pickup") return;
+    const o = dialog.order;
+    const picked_up_at = raw?.trim()
+      ? new Date(raw).toISOString()
+      : new Date().toISOString();
     if (Number.isNaN(Date.parse(picked_up_at))) {
-      setErr("Fecha/hora de retiro no válida.");
+      toast.error("Fecha y hora de retiro no válidas.");
       return;
     }
     try {
-      // pipeline: PAID -> PREPARING -> READY_PICKUP -> COMPLETED if needed
       if (o.status === "PAID") await updateOrderStatus(o.id, "PREPARING");
       if (o.status === "PAID" || o.status === "PREPARING") {
         await updateOrderStatus(o.id, "READY_PICKUP");
       }
       await updateOrderStatus(o.id, "COMPLETED", { picked_up_at });
-      setMsg(`Pedido nº ${o.id}: retirado el ${new Date(picked_up_at).toLocaleString("es")}`);
-      setErr("");
+      toast.success(
+        `Pedido nº ${o.id} retirado el ${new Date(picked_up_at).toLocaleString("es")}`,
+        "Retiro registrado"
+      );
+      closeDialog();
       load();
-    } catch (e: unknown) {
-      const ax = e as { response?: { data?: unknown } };
-      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    } catch (e) {
+      toast.error(errMsg(e));
     }
   };
 
-  const markDelivered = async (o: OrderRow) => {
+  const runDelivered = async () => {
+    if (!dialog || dialog.type !== "delivered") return;
+    const o = dialog.order;
     try {
       await updateOrderStatus(o.id, "COMPLETED");
-      setMsg(`Pedido nº ${o.id}: marcado como entregado`);
-      setErr("");
+      toast.success(`Pedido nº ${o.id} marcado como entregado.`, "Entrega confirmada");
+      closeDialog();
       load();
-    } catch (e: unknown) {
-      const ax = e as { response?: { data?: unknown } };
-      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    } catch (e) {
+      toast.error(errMsg(e));
     }
   };
 
-  const totalPages = Math.max(
+    const totalPages = Math.max(
     1,
     Math.ceil((tab === "pedidos" ? ordersCount : paymentsCount) / pageSize)
   );
@@ -441,9 +468,6 @@ export default function AdminOrdersPage() {
           Entregas y envíos
         </button>
       </div>
-
-      {msg && <p className="text-sm text-brand-green mb-3 break-all">{msg}</p>}
-      {err && <p className="text-sm text-red-400 mb-3 break-all">{err}</p>}
 
       {tab === "pagos" && (
         <div className="space-y-4">
@@ -489,12 +513,12 @@ export default function AdminOrdersPage() {
                 <div className="flex gap-2 flex-wrap">
                   {p.status === "UNDER_REVIEW" && (
                     <>
-                      <button className="btn-primary text-xs py-2" onClick={() => doApprove(p.id)}>
+                      <button className="btn-primary text-xs py-2" onClick={() => setDialog({ type: "approve", paymentId: p.id })}>
                         Aprobar
                       </button>
                       <button
                         className="btn-outline text-xs py-2 text-red-400 border-red-400/40"
-                        onClick={() => doReject(p.id)}
+                        onClick={() => setDialog({ type: "reject", paymentId: p.id })}
                       >
                         Rechazar
                       </button>
@@ -660,18 +684,18 @@ export default function AdminOrdersPage() {
 
                     <div className="flex flex-wrap gap-2">
                       {o.status === "PAID" && (
-                        <button type="button" className="btn-outline text-xs py-2" onClick={() => markPreparing(o)}>
+                        <button type="button" className="btn-outline text-xs py-2" onClick={() => setDialog({ type: "preparing", order: o })}>
                           Marcar en preparación
                         </button>
                       )}
                       {o.delivery_method === "PICKUP" && o.status !== "COMPLETED" && o.status !== "CANCELLED" && (
                         <>
                           {o.status !== "READY_PICKUP" && (
-                            <button type="button" className="btn-outline text-xs py-2" onClick={() => markReadyPickup(o)}>
+                            <button type="button" className="btn-outline text-xs py-2" onClick={() => setDialog({ type: "ready_pickup", order: o })}>
                               Listo para retirar
                             </button>
                           )}
-                          <button type="button" className="btn-primary text-xs py-2" onClick={() => markPickedUp(o)}>
+                          <button type="button" className="btn-primary text-xs py-2" onClick={() => setDialog({ type: "pickup", order: o })}>
                             Marcar retirado (fecha y hora)
                           </button>
                         </>
@@ -679,12 +703,12 @@ export default function AdminOrdersPage() {
                       {o.delivery_method === "SHIPPING" && o.status !== "COMPLETED" && o.status !== "CANCELLED" && (
                         <>
                           {o.status !== "SHIPPED" && (
-                            <button type="button" className="btn-primary text-xs py-2" onClick={() => markShipped(o)}>
+                            <button type="button" className="btn-primary text-xs py-2" onClick={() => setDialog({ type: "ship", order: o })}>
                               Marcar enviado (nº de guía)
                             </button>
                           )}
                           {o.status === "SHIPPED" && (
-                            <button type="button" className="btn-outline text-xs py-2" onClick={() => markDelivered(o)}>
+                            <button type="button" className="btn-outline text-xs py-2" onClick={() => setDialog({ type: "delivered", order: o })}>
                               Marcar entregado al cliente
                             </button>
                           )}
@@ -727,6 +751,103 @@ export default function AdminOrdersPage() {
           </button>
         </div>
       )}
+
+      <ConfirmModal
+        open={dialog?.type === "approve"}
+        title="Aprobar pago"
+        description={
+          dialog?.type === "approve"
+            ? `Se aprobará el pago nº ${dialog.paymentId} y se descontará el stock reservado. Esta acción no se puede deshacer fácilmente.`
+            : undefined
+        }
+        confirmLabel="Sí, aprobar"
+        onConfirm={runApprove}
+        onCancel={closeDialog}
+      />
+      <ConfirmModal
+        open={dialog?.type === "reject"}
+        title="Rechazar pago"
+        description={
+          dialog?.type === "reject"
+            ? `Indica el motivo del rechazo del pago nº ${dialog.paymentId}.`
+            : undefined
+        }
+        confirmLabel="Rechazar"
+        danger
+        inputLabel="Motivo del rechazo"
+        inputPlaceholder="Ej. Monto incorrecto, referencia no válida…"
+        inputRequired
+        inputDefault="Rechazado"
+        onConfirm={runReject}
+        onCancel={closeDialog}
+      />
+      <ConfirmModal
+        open={dialog?.type === "preparing"}
+        title="Marcar en preparación"
+        description={
+          dialog?.type === "preparing"
+            ? `¿Confirmar que el pedido nº ${dialog.order.id} está en preparación?`
+            : undefined
+        }
+        confirmLabel="Confirmar"
+        onConfirm={runPreparing}
+        onCancel={closeDialog}
+      />
+      <ConfirmModal
+        open={dialog?.type === "ready_pickup"}
+        title="Listo para retirar"
+        description={
+          dialog?.type === "ready_pickup"
+            ? `¿Marcar el pedido nº ${dialog.order.id} como listo para retiro en tienda?`
+            : undefined
+        }
+        confirmLabel="Sí, listo para retirar"
+        onConfirm={runReadyPickup}
+        onCancel={closeDialog}
+      />
+      <ConfirmModal
+        open={dialog?.type === "ship"}
+        title="Marcar como enviado"
+        description={
+          dialog?.type === "ship"
+            ? `Pedido nº ${dialog.order.id}. Ingresa el número de guía de la paquetería.`
+            : undefined
+        }
+        confirmLabel="Confirmar envío"
+        inputLabel="Número de guía"
+        inputPlaceholder="Ej. ZOOM-123456789"
+        inputRequired
+        onConfirm={runShip}
+        onCancel={closeDialog}
+      />
+      <ConfirmModal
+        open={dialog?.type === "pickup"}
+        title="Registrar retiro en tienda"
+        description={
+          dialog?.type === "pickup"
+            ? `Pedido nº ${dialog.order.id}. Confirma la fecha y hora en que el cliente retiró el pedido.`
+            : undefined
+        }
+        confirmLabel="Confirmar retiro"
+        inputLabel="Fecha y hora del retiro"
+        inputType="datetime-local"
+        inputDefault={toLocalInputValue()}
+        inputRequired
+        onConfirm={runPickup}
+        onCancel={closeDialog}
+      />
+      <ConfirmModal
+        open={dialog?.type === "delivered"}
+        title="Marcar como entregado"
+        description={
+          dialog?.type === "delivered"
+            ? `¿Confirmar que el pedido nº ${dialog.order.id} fue entregado al cliente?`
+            : undefined
+        }
+        confirmLabel="Sí, entregado"
+        onConfirm={runDelivered}
+        onCancel={closeDialog}
+      />
     </div>
   );
 }
