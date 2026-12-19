@@ -223,9 +223,7 @@ export default function AdminCategoriesPage() {
         </table>
         {!visible.length && <p className="text-center text-gray-500 py-8 text-sm">No hay categorías.</p>}
       </div>
-    </div>
-
-      <ConfirmModal
+    <ConfirmModal
         open={!!confirmAction}
         title={confirmAction?.type === "delete" ? "Eliminar categoría" : "Suspender categoría"}
         description={
@@ -238,6 +236,6 @@ export default function AdminCategoriesPage() {
         onConfirm={runConfirmAction}
         onCancel={() => setConfirmAction(null)}
       />
-
+    </div>
   );
 }

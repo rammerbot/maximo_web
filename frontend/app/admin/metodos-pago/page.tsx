@@ -389,9 +389,7 @@ export default function AdminPaymentMethodsPage() {
           </div>
         )}
       </div>
-    </div>
-
-      <ConfirmModal
+    <ConfirmModal
         open={deleteId != null}
         title="Eliminar método de pago"
         description="¿Eliminar este método? Los clientes dejarán de verlo en el checkout."
@@ -400,6 +398,6 @@ export default function AdminPaymentMethodsPage() {
         onConfirm={runDelete}
         onCancel={() => setDeleteId(null)}
       />
-
+    </div>
   );
 }

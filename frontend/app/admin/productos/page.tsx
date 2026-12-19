@@ -434,9 +434,7 @@ export default function AdminProductsPage() {
           <button type="button" className="btn-outline text-xs disabled:opacity-40" disabled={page * pageSize >= count} onClick={() => setPage((x) => x + 1)}>Siguiente</button>
         </div>
       )}
-    </div>
-
-      <ConfirmModal
+    <ConfirmModal
         open={!!confirmAction}
         title={confirmAction?.type === "delete" ? "Eliminar producto" : "Suspender producto"}
         description={
@@ -449,6 +447,6 @@ export default function AdminProductsPage() {
         onConfirm={runConfirmAction}
         onCancel={() => setConfirmAction(null)}
       />
-
+    </div>
   );
 }
