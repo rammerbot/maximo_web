@@ -15,6 +15,7 @@ import {
   cartItemName,
 } from "@/types";
 import { parsePrice, formatUsd, formatVes } from "@/lib/currency";
+import { methodsForCurrency, type PaymentMethodId } from "@/lib/paymentMethods";
 
 function simpleId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -61,6 +62,7 @@ function CheckoutContent() {
   const router = useRouter();
   const [currency, setCurrency] = useState<"USD" | "VES">("USD");
   const [delivery, setDelivery] = useState<"PICKUP" | "SHIPPING">("PICKUP");
+  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>("ZELLE");
   const [address, setAddress] = useState("");
   const [rateInfo, setRateInfo] = useState<ExchangeRate | null>(null);
   const [loading, setLoading] = useState(false);
@@ -94,6 +96,11 @@ function CheckoutContent() {
       setError("Indica la dirección de envío");
       return;
     }
+    const allowed = methodsForCurrency(currency).map((m) => m.id);
+    if (!allowed.includes(paymentMethod)) {
+      setError("Selecciona un método de pago válido para la moneda elegida");
+      return;
+    }
     setLoading(true);
     try {
       // Refrescar tasa oficial BCV antes de crear el pedido
@@ -118,7 +125,7 @@ function CheckoutContent() {
         idempotency_key: simpleId(),
       });
       await clear();
-      router.push(`/cuenta?order=${data.id}`);
+      router.push(`/pedido/${data.id}/pagar?method=${paymentMethod}`);
     } catch (e: unknown) {
       setError(extractError(e));
     } finally {
@@ -186,15 +193,42 @@ function CheckoutContent() {
               <button
                 key={c}
                 type="button"
-                onClick={() => setCurrency(c)}
+                onClick={() => {
+                  setCurrency(c);
+                  const opts = methodsForCurrency(c);
+                  if (opts.length && !opts.some((m) => m.id === paymentMethod)) {
+                    setPaymentMethod(opts[0].id);
+                  }
+                }}
                 className={`px-4 py-2 rounded-lg text-sm font-medium ${
                   currency === c ? "bg-brand-green text-black" : "bg-brand-dark text-gray-300"
                 }`}
               >
-                {c}
+                {c === "USD" ? "Divisas (USD)" : "Bolívares (VES)"}
               </button>
             ))}
           </div>
+        </div>
+
+        <div>
+          <label className="block text-sm text-gray-400 mb-2">Método de pago</label>
+          <div className="flex flex-wrap gap-2">
+            {methodsForCurrency(currency).map((m) => (
+              <button
+                key={m.id}
+                type="button"
+                onClick={() => setPaymentMethod(m.id)}
+                className={`px-4 py-2 rounded-lg text-sm font-medium ${
+                  paymentMethod === m.id ? "bg-brand-green text-black" : "bg-brand-dark text-gray-300"
+                }`}
+              >
+                {m.label}
+              </button>
+            ))}
+          </div>
+          <p className="text-xs text-gray-500 mt-2">
+            Al confirmar verás los datos de la cuenta y podrás cargar la referencia y el comprobante.
+          </p>
         </div>
 
         <div>
@@ -251,7 +285,7 @@ function CheckoutContent() {
           disabled={loading || !rateInfo}
           className="btn-primary w-full py-4 text-base disabled:opacity-50"
         >
-          {loading ? "Procesando..." : "Confirmar pedido"} <ArrowRight size={18} />
+          {loading ? "Procesando..." : "Confirmar y ver datos de pago"} <ArrowRight size={18} />
         </button>
 
         <p className="text-xs text-gray-500 text-center">

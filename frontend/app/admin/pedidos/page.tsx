@@ -216,6 +216,7 @@ export default function AdminOrdersPage() {
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("pending");
   const [fulfillFilter, setFulfillFilter] = useState<FulfillFilter>("pickup_pending");
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [expandedOrder, setExpandedOrder] = useState<number | null>(null);
   const [page, setPage] = useState(1);
   const pageSize = 20;
 
@@ -508,55 +509,64 @@ export default function AdminOrdersPage() {
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm border-t border-brand-border pt-3">
-                <div>
-                  <div className="text-xs text-gray-500">Banco</div>
-                  <div className="font-semibold text-white">{p.bank || "—"}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-500">Nº referencia</div>
-                  <div className="font-semibold text-brand-green break-all">{p.reference || "—"}</div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-500">Monto declarado</div>
-                  <div className="font-semibold">
-                    {p.currency} {p.amount}
-                  </div>
-                </div>
-                <div>
-                  <div className="text-xs text-gray-500">Total del pedido</div>
-                  <div className="font-semibold">
-                    {p.order_currency || p.currency} {p.order_total || p.amount}
-                  </div>
-                </div>
+              {/* resumen siempre visible */}
+              <div className="text-xs text-gray-500 flex flex-wrap gap-x-4 gap-y-1 border-t border-brand-border pt-2">
+                <span>{p.bank || "—"}</span>
+                <span className="text-brand-green">{p.currency} {p.amount}</span>
+                <span className="truncate max-w-[12rem]">Ref: {p.reference || "—"}</span>
               </div>
 
-              {p.proofs && p.proofs.length > 0 && (
-                <div className="border-t border-brand-border pt-3">
-                  <p className="text-xs text-gray-500 mb-2">Comprobante adjunto</p>
-                  <ProofViewer proofs={p.proofs} />
-                </div>
-              )}
-
               {expanded === p.id && (
-                <div className="text-sm bg-brand-dark/50 rounded-lg p-3 space-y-2">
-                  <div>
-                    <span className="text-gray-500">Estado del pedido: </span>
-                    {orderStatusLabel(p.order_status)}
+                <>
+                  <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm border-t border-brand-border pt-3">
+                    <div>
+                      <div className="text-xs text-gray-500">Banco / método</div>
+                      <div className="font-semibold text-white">{p.bank || "—"}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">Nº referencia</div>
+                      <div className="font-semibold text-brand-green break-all">{p.reference || "—"}</div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">Monto declarado</div>
+                      <div className="font-semibold">
+                        {p.currency} {p.amount}
+                      </div>
+                    </div>
+                    <div>
+                      <div className="text-xs text-gray-500">Total del pedido</div>
+                      <div className="font-semibold">
+                        {p.order_currency || p.currency} {p.order_total || p.amount}
+                      </div>
+                    </div>
                   </div>
-                  {p.review_note && (
-                    <div>
-                      <span className="text-gray-500">Nota de revisión: </span>
-                      {p.review_note}
+
+                  {p.proofs && p.proofs.length > 0 && (
+                    <div className="border-t border-brand-border pt-3">
+                      <p className="text-xs text-gray-500 mb-2">Comprobante adjunto</p>
+                      <ProofViewer proofs={p.proofs} />
                     </div>
                   )}
-                  {p.reviewed_at && (
+
+                  <div className="text-sm bg-brand-dark/50 rounded-lg p-3 space-y-2">
                     <div>
-                      <span className="text-gray-500">Revisado: </span>
-                      {new Date(p.reviewed_at).toLocaleString("es")}
+                      <span className="text-gray-500">Estado del pedido: </span>
+                      {orderStatusLabel(p.order_status)}
                     </div>
-                  )}
-                </div>
+                    {p.review_note && (
+                      <div>
+                        <span className="text-gray-500">Nota de revisión: </span>
+                        {p.review_note}
+                      </div>
+                    )}
+                    {p.reviewed_at && (
+                      <div>
+                        <span className="text-gray-500">Revisado: </span>
+                        {new Date(p.reviewed_at).toLocaleString("es")}
+                      </div>
+                    )}
+                  </div>
+                </>
               )}
             </div>
           ))}
@@ -585,9 +595,13 @@ export default function AdminOrdersPage() {
 
           <div className="space-y-3">
             {filteredOrders.map((o) => (
-              <div key={o.id} className="card space-y-3">
-                <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
-                  <div className="space-y-1">
+              <div key={o.id} className="card space-y-2">
+                <button
+                  type="button"
+                  className="w-full text-left flex flex-col md:flex-row md:items-center justify-between gap-2"
+                  onClick={() => setExpandedOrder(expandedOrder === o.id ? null : o.id)}
+                >
+                  <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="font-black">Pedido nº {o.id}</span>
                       <StatusBadge label={orderStatusLabel(o.status)} tone={orderTone(o.status)} />
@@ -596,11 +610,22 @@ export default function AdminOrdersPage() {
                         tone={o.delivery_method === "SHIPPING" ? "neutral" : "ok"}
                       />
                     </div>
-                    <p className="text-sm text-gray-400">{o.customer_email || "Cliente"}</p>
-                    <p className="text-xs text-gray-500">
-                      Creado: {new Date(o.created_at).toLocaleString("es")}
-                      {o.paid_at ? ` · Pagado: ${new Date(o.paid_at).toLocaleString("es")}` : ""}
+                    <p className="text-xs text-gray-400 truncate">
+                      {o.customer_email || "Cliente"} · {new Date(o.created_at).toLocaleString("es")}
                     </p>
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-bold">
+                      {o.currency} {o.total}
+                    </span>
+                    <span className="text-xs text-gray-500">
+                      {expandedOrder === o.id ? "Ocultar ▲" : "Ver detalle ▼"}
+                    </span>
+                  </div>
+                </button>
+
+                {expandedOrder === o.id && (
+                  <div className="space-y-3 border-t border-brand-border pt-3">
                     {o.delivery_method === "SHIPPING" && o.delivery_address && (
                       <p className="text-xs text-gray-400">
                         Dirección: <span className="text-gray-300">{o.delivery_address}</span>
@@ -617,49 +642,47 @@ export default function AdminOrdersPage() {
                         Retirado: {new Date(o.picked_up_at).toLocaleString("es")}
                       </p>
                     )}
-                  </div>
-                  <div className="text-right">
-                    <div className="font-bold text-lg">
-                      {o.currency} {o.total}
+                    {o.paid_at && (
+                      <p className="text-xs text-gray-500">
+                        Pagado: {new Date(o.paid_at).toLocaleString("es")}
+                      </p>
+                    )}
+
+                    <div className="flex flex-wrap gap-2">
+                      {o.status === "PAID" && (
+                        <button type="button" className="btn-outline text-xs py-2" onClick={() => markPreparing(o)}>
+                          Marcar en preparación
+                        </button>
+                      )}
+                      {o.delivery_method === "PICKUP" && o.status !== "COMPLETED" && o.status !== "CANCELLED" && (
+                        <>
+                          {o.status !== "READY_PICKUP" && (
+                            <button type="button" className="btn-outline text-xs py-2" onClick={() => markReadyPickup(o)}>
+                              Listo para retirar
+                            </button>
+                          )}
+                          <button type="button" className="btn-primary text-xs py-2" onClick={() => markPickedUp(o)}>
+                            Marcar retirado (fecha y hora)
+                          </button>
+                        </>
+                      )}
+                      {o.delivery_method === "SHIPPING" && o.status !== "COMPLETED" && o.status !== "CANCELLED" && (
+                        <>
+                          {o.status !== "SHIPPED" && (
+                            <button type="button" className="btn-primary text-xs py-2" onClick={() => markShipped(o)}>
+                              Marcar enviado (nº de guía)
+                            </button>
+                          )}
+                          {o.status === "SHIPPED" && (
+                            <button type="button" className="btn-outline text-xs py-2" onClick={() => markDelivered(o)}>
+                              Marcar entregado al cliente
+                            </button>
+                          )}
+                        </>
+                      )}
                     </div>
                   </div>
-                </div>
-
-                <div className="flex flex-wrap gap-2 border-t border-brand-border pt-3">
-                  {o.status === "PAID" && (
-                    <button type="button" className="btn-outline text-xs py-2" onClick={() => markPreparing(o)}>
-                      Marcar en preparación
-                    </button>
-                  )}
-
-                  {o.delivery_method === "PICKUP" && o.status !== "COMPLETED" && o.status !== "CANCELLED" && (
-                    <>
-                      {o.status !== "READY_PICKUP" && (
-                        <button type="button" className="btn-outline text-xs py-2" onClick={() => markReadyPickup(o)}>
-                          Listo para retirar
-                        </button>
-                      )}
-                      <button type="button" className="btn-primary text-xs py-2" onClick={() => markPickedUp(o)}>
-                        Marcar retirado (fecha y hora)
-                      </button>
-                    </>
-                  )}
-
-                  {o.delivery_method === "SHIPPING" && o.status !== "COMPLETED" && o.status !== "CANCELLED" && (
-                    <>
-                      {o.status !== "SHIPPED" && (
-                        <button type="button" className="btn-primary text-xs py-2" onClick={() => markShipped(o)}>
-                          Marcar enviado (nº de guía)
-                        </button>
-                      )}
-                      {o.status === "SHIPPED" && (
-                        <button type="button" className="btn-outline text-xs py-2" onClick={() => markDelivered(o)}>
-                          Marcar entregado al cliente
-                        </button>
-                      )}
-                    </>
-                  )}
-                </div>
+                )}
               </div>
             ))}
             {!filteredOrders.length && (
