@@ -502,7 +502,7 @@ export default function AdminOrdersPage() {
                   )}
                   <button
                     className="btn-outline text-xs py-2"
-                    onClick={() => setExpanded(expanded === p.id ? null : p.id)}
+                    onClick={() => setExpanded((prev) => (prev === p.id ? null : p.id))}
                   >
                     {expanded === p.id ? "Ocultar detalle" : "Ver detalle"}
                   </button>
@@ -596,10 +596,17 @@ export default function AdminOrdersPage() {
           <div className="space-y-3">
             {filteredOrders.map((o) => (
               <div key={o.id} className="card space-y-2">
-                <button
-                  type="button"
-                  className="w-full text-left flex flex-col md:flex-row md:items-center justify-between gap-2"
-                  onClick={() => setExpandedOrder(expandedOrder === o.id ? null : o.id)}
+                <div
+                  role="button"
+                  tabIndex={0}
+                  className="w-full text-left flex flex-col md:flex-row md:items-center justify-between gap-2 cursor-pointer select-none"
+                  onClick={() => setExpandedOrder((prev) => (prev === o.id ? null : o.id))}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" || e.key === " ") {
+                      e.preventDefault();
+                      setExpandedOrder((prev) => (prev === o.id ? null : o.id));
+                    }
+                  }}
                 >
                   <div className="space-y-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2">
@@ -622,10 +629,13 @@ export default function AdminOrdersPage() {
                       {expandedOrder === o.id ? "Ocultar ▲" : "Ver detalle ▼"}
                     </span>
                   </div>
-                </button>
+                </div>
 
                 {expandedOrder === o.id && (
-                  <div className="space-y-3 border-t border-brand-border pt-3">
+                  <div
+                    className="space-y-3 border-t border-brand-border pt-3"
+                    onClick={(e) => e.stopPropagation()}
+                  >
                     {o.delivery_method === "SHIPPING" && o.delivery_address && (
                       <p className="text-xs text-gray-400">
                         Dirección: <span className="text-gray-300">{o.delivery_address}</span>

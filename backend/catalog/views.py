@@ -75,27 +75,40 @@ class ProductViewSet(viewsets.ModelViewSet):
 
     def perform_update(self, serializer):
         serializer.validated_data.pop("initial_stock", None)
+        inst = serializer.instance
+        old_image = getattr(inst.image, "name", None) or ""
         old = {
-            "sku": serializer.instance.sku,
-            "name": serializer.instance.name,
-            "price_usd": str(serializer.instance.price_usd),
-            "is_active": serializer.instance.is_active,
-            "category_id": serializer.instance.category_id,
+            "sku": inst.sku,
+            "name": inst.name,
+            "description": (inst.description or "")[:200],
+            "price_usd": str(inst.price_usd),
+            "cost_usd": str(getattr(inst, "cost_usd", "") or ""),
+            "is_active": inst.is_active,
+            "category_id": inst.category_id,
+            "brand_id": inst.brand_id,
+            "image": old_image,
         }
         product = serializer.save()
+        new_image = getattr(product.image, "name", None) or ""
         log_event(
             actor=self.request.user,
             action="PRODUCT_UPDATE",
             entity="Product",
             entity_id=product.pk,
             details={
+                "summary": product.name,
+                "sku": product.sku,
                 "before": old,
                 "after": {
                     "sku": product.sku,
                     "name": product.name,
+                    "description": (product.description or "")[:200],
                     "price_usd": str(product.price_usd),
+                    "cost_usd": str(getattr(product, "cost_usd", "") or ""),
                     "is_active": product.is_active,
                     "category_id": product.category_id,
+                    "brand_id": product.brand_id,
+                    "image": new_image,
                 },
             },
             ip=_actor_ip(self.request),

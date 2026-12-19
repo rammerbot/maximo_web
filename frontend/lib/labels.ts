@@ -60,14 +60,27 @@ export const ENTITY_LABELS: Record<string, string> = {
 const FIELD_LABELS: Record<string, string> = {
   name: "nombre",
   sku: "SKU",
-  price_usd: "precio USD",
-  cost_usd: "costo USD",
+  description: "descripción",
+  price_usd: "precio de venta (USD)",
+  cost_usd: "costo (USD)",
   is_active: "activo",
-  category_id: "categoría",
-  brand_id: "marca",
+  category_id: "categoría (id)",
+  brand_id: "marca (id)",
   email_changed: "correo modificado",
   slug: "slug",
   quantity: "cantidad",
+  quantity_before: "cantidad anterior",
+  quantity_after: "cantidad nueva",
+  reserved_before: "reservado antes",
+  reserved_after: "reservado después",
+  delta: "variación",
+  reason: "motivo",
+  product_id: "producto (id)",
+  product_sku: "SKU",
+  product_name: "producto",
+  image: "imagen",
+  summary: "resumen",
+  new_qty: "cantidad nueva",
 };
 
 export function orderStatusLabel(code: string | undefined | null): string {
@@ -100,43 +113,108 @@ export function humanizeToken(token: string): string {
     .replace(/^\w/, (c) => c.toUpperCase());
 }
 
-export function formatAuditDetails(details: unknown): string {
-  if (details == null) return "—";
-  if (typeof details === "string") return details;
-  if (typeof details !== "object") return String(details);
+export type AuditChangeRow = { field: string; before?: string; after?: string; value?: string };
+
+/** Lista estructurada de cambios para la UI de auditoría. */
+export function parseAuditChanges(details: unknown): AuditChangeRow[] {
+  if (details == null) return [];
+  if (typeof details === "string") return [{ field: "Detalle", value: details }];
+  if (typeof details !== "object") return [{ field: "Detalle", value: String(details) }];
   const obj = details as Record<string, unknown>;
-  const parts: string[] = [];
+  const rows: AuditChangeRow[] = [];
 
   if (obj.before && obj.after && typeof obj.before === "object" && typeof obj.after === "object") {
     const before = obj.before as Record<string, unknown>;
     const after = obj.after as Record<string, unknown>;
     const keys = Array.from(new Set([...Object.keys(before), ...Object.keys(after)]));
     for (const k of keys) {
-      if (JSON.stringify(before[k]) === JSON.stringify(after[k])) continue;
-      const label = FIELD_LABELS[k] || humanizeToken(k);
-      parts.push(`${label}: ${fmtVal(before[k])} → ${fmtVal(after[k])}`);
+      const b = before[k];
+      const a = after[k];
+      if (JSON.stringify(b) === JSON.stringify(a)) continue;
+      rows.push({
+        field: FIELD_LABELS[k] || humanizeToken(k),
+        before: fmtVal(b),
+        after: fmtVal(a),
+      });
     }
-    if (!parts.length) return "Sin cambios relevantes";
-    return parts.join("; ");
+    // campos sueltos fuera de before/after (summary, sku)
+    for (const [k, v] of Object.entries(obj)) {
+      if (k === "before" || k === "after") continue;
+      if (v === undefined || v === null || v === "") continue;
+      rows.push({ field: FIELD_LABELS[k] || humanizeToken(k), value: fmtVal(v) });
+    }
+    if (!rows.length) {
+      rows.push({
+        field: "Registro",
+        value: "Se guardó el formulario sin diferencias detectadas en los campos auditados (posible reenvío idéntico).",
+      });
+    }
+    return rows;
+  }
+
+  // Stock u otros eventos planos
+  if ("quantity_before" in obj || "quantity_after" in obj || "delta" in obj) {
+    if (obj.product_name || obj.product_sku) {
+      rows.push({
+        field: "Producto",
+        value: [obj.product_sku, obj.product_name].filter(Boolean).map(fmtVal).join(" — "),
+      });
+    }
+    if (obj.quantity_before !== undefined || obj.quantity_after !== undefined) {
+      rows.push({
+        field: "Cantidad en inventario",
+        before: fmtVal(obj.quantity_before),
+        after: fmtVal(obj.quantity_after),
+      });
+    }
+    if (obj.reserved_before !== undefined || obj.reserved_after !== undefined) {
+      rows.push({
+        field: "Cantidad reservada",
+        before: fmtVal(obj.reserved_before),
+        after: fmtVal(obj.reserved_after),
+      });
+    }
+    if (obj.delta !== undefined) {
+      const d = Number(obj.delta);
+      rows.push({
+        field: "Variación",
+        value: Number.isFinite(d) ? (d > 0 ? `+${d}` : String(d)) : fmtVal(obj.delta),
+      });
+    }
+    if (obj.reason) rows.push({ field: "Motivo", value: fmtVal(obj.reason) });
+    return rows.length ? rows : [{ field: "Detalle", value: JSON.stringify(obj) }];
   }
 
   for (const [k, v] of Object.entries(obj)) {
     if (v === undefined) continue;
-    const label = FIELD_LABELS[k] || humanizeToken(k);
-    if (typeof v === "boolean") {
-      parts.push(`${label}: ${v ? "sí" : "no"}`);
-    } else if (v !== null && typeof v === "object") {
-      parts.push(`${label}: ${JSON.stringify(v)}`);
+    if (v !== null && typeof v === "object") {
+      rows.push({ field: FIELD_LABELS[k] || humanizeToken(k), value: JSON.stringify(v) });
     } else {
-      parts.push(`${label}: ${fmtVal(v)}`);
+      rows.push({ field: FIELD_LABELS[k] || humanizeToken(k), value: fmtVal(v) });
     }
   }
-  return parts.length ? parts.join("; ") : "—";
+  return rows.length ? rows : [{ field: "Detalle", value: "Sin información adicional" }];
+}
+
+export function formatAuditDetails(details: unknown): string {
+  const rows = parseAuditChanges(details);
+  return rows
+    .map((r) =>
+      r.before !== undefined || r.after !== undefined
+        ? `${r.field}: ${r.before ?? "—"} → ${r.after ?? "—"}`
+        : `${r.field}: ${r.value ?? "—"}`
+    )
+    .join("; ");
 }
 
 function fmtVal(v: unknown): string {
-  if (v === null || v === undefined) return "—";
+  if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "sí" : "no";
+  if (typeof v === "string" && (v.startsWith("products/") || v.includes("/"))) {
+    // nombre de archivo de imagen
+    const parts = v.split("/");
+    return parts[parts.length - 1] || v;
+  }
   return String(v);
 }
 

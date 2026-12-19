@@ -61,6 +61,8 @@ class StockViewSet(viewsets.ReadOnlyModelViewSet):
         reason = request.data.get("reason", "Ajuste manual")
         if delta == 0:
             return Response({"detail": "delta no puede ser 0"}, status=400)
+        qty_before = stock.quantity
+        reserved_before = stock.reserved_quantity
         try:
             stock = adjust_stock(product=stock.product, delta=delta, reason=reason, actor=request.user)
         except Exception as e:
@@ -73,7 +75,17 @@ class StockViewSet(viewsets.ReadOnlyModelViewSet):
             action="STOCK_ADJUST",
             entity="Stock",
             entity_id=stock.pk,
-            details={"product_id": stock.product_id, "delta": delta, "reason": reason, "new_qty": stock.quantity},
+            details={
+                "product_id": stock.product_id,
+                "product_sku": getattr(stock.product, "sku", ""),
+                "product_name": getattr(stock.product, "name", ""),
+                "reason": reason,
+                "delta": delta,
+                "quantity_before": qty_before,
+                "quantity_after": stock.quantity,
+                "reserved_before": reserved_before,
+                "reserved_after": stock.reserved_quantity,
+            },
             ip=request.META.get("REMOTE_ADDR"),
         )
         return Response(StockSerializer(stock).data)
