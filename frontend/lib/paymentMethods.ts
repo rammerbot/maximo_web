@@ -1,94 +1,42 @@
-/** Métodos de pago e instrucciones de cuenta (editar datos reales de la tienda). */
+/** Tipos de métodos de pago (datos vienen del backend). */
 
 export type PaymentMethodId = "PAGO_MOVIL" | "TRANSFERENCIA" | "ZELLE" | "BINANCE";
 
-export type PaymentMethod = {
-  id: PaymentMethodId;
+export type PaymentMethodFromApi = {
+  id: number;
+  method_type: PaymentMethodId | string;
+  method_type_label?: string;
+  currency: "USD" | "VES";
   label: string;
-  currencies: Array<"USD" | "VES">;
-  /** Datos a mostrar según moneda seleccionada */
-  accounts: {
-    USD?: { lines: string[] };
-    VES?: { lines: string[] };
-  };
-  referenceHint: string;
+  is_active: boolean;
+  instruction_lines?: string[];
+  reference_hint?: string;
+  qr_image_url?: string | null;
+  bank_name?: string;
+  account_number?: string;
+  account_holder?: string;
+  document_id?: string;
+  phone?: string;
+  email?: string;
+  extra_instructions?: string;
 };
 
-export const PAYMENT_METHODS: PaymentMethod[] = [
-  {
-    id: "PAGO_MOVIL",
-    label: "Pago móvil",
-    currencies: ["VES"],
-    accounts: {
-      VES: {
-        lines: [
-          "Banco: Banesco",
-          "Teléfono: 0412-0000000",
-          "Cédula / RIF: V-00.000.000",
-          "A nombre de: Inversiones Maximiliano",
-        ],
-      },
-    },
-    referenceHint: "Número de referencia del pago móvil",
-  },
-  {
-    id: "TRANSFERENCIA",
-    label: "Transferencia bancaria",
-    currencies: ["VES", "USD"],
-    accounts: {
-      VES: {
-        lines: [
-          "Banco: Banesco",
-          "Cuenta corriente: 0134-0000-00-0000000000",
-          "RIF: J-00000000-0",
-          "A nombre de: Inversiones Maximiliano",
-        ],
-      },
-      USD: {
-        lines: [
-          "Banco: (cuenta en divisas)",
-          "Cuenta: 0000-0000-00-0000000000",
-          "A nombre de: Inversiones Maximiliano",
-        ],
-      },
-    },
-    referenceHint: "Número de referencia de la transferencia",
-  },
-  {
-    id: "ZELLE",
-    label: "Zelle",
-    currencies: ["USD"],
-    accounts: {
-      USD: {
-        lines: [
-          "Correo Zelle: pagos@maximiliano2024.com",
-          "Nombre: Inversiones Maximiliano",
-        ],
-      },
-    },
-    referenceHint: "Confirmación o ID de la transacción Zelle",
-  },
-  {
-    id: "BINANCE",
-    label: "Binance (USDT)",
-    currencies: ["USD"],
-    accounts: {
-      USD: {
-        lines: [
-          "Red: TRC20 (o la indicada por la tienda)",
-          "Wallet / UID: PEGAR_DIRECCION_O_UID",
-          "Moneda: USDT",
-        ],
-      },
-    },
-    referenceHint: "ID de la transacción en Binance (TxID)",
-  },
-];
-
-export function getPaymentMethod(id: string | null | undefined): PaymentMethod | undefined {
-  return PAYMENT_METHODS.find((m) => m.id === id);
+export function methodsForCurrency(
+  methods: PaymentMethodFromApi[],
+  currency: "USD" | "VES"
+): PaymentMethodFromApi[] {
+  return methods.filter((m) => m.currency === currency && m.is_active !== false);
 }
 
-export function methodsForCurrency(currency: "USD" | "VES"): PaymentMethod[] {
-  return PAYMENT_METHODS.filter((m) => m.currencies.includes(currency));
+export function findMethod(
+  methods: PaymentMethodFromApi[],
+  methodType: string,
+  currency?: "USD" | "VES"
+): PaymentMethodFromApi | undefined {
+  return methods.find(
+    (m) =>
+      m.method_type === methodType &&
+      (currency ? m.currency === currency : true) &&
+      m.is_active !== false
+  );
 }

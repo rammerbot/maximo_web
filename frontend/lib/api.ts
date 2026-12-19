@@ -172,3 +172,17 @@ export const reactivateCategory = (id: number) => api.post(`/categories/${id}/re
 export const hardDeleteCategory = (id: number) => api.post(`/categories/${id}/hard_delete/`);
 export const reactivateProduct = (id: number) => api.post(`/products/${id}/reactivate/`);
 export const hardDeleteProduct = (id: number) => api.post(`/products/${id}/hard_delete/`);
+
+
+// Payment methods (cuentas / QR gestionados en admin)
+export const getPaymentMethods = (params?: Record<string, string | number | undefined>) =>
+  api.get("/payment-methods/", { params });
+export const createPaymentMethod = (data: FormData | Record<string, unknown>) =>
+  api.post("/payment-methods/", data, {
+    headers: data instanceof FormData ? { "Content-Type": "multipart/form-data" } : undefined,
+  });
+export const updatePaymentMethod = (id: number, data: FormData | Record<string, unknown>) =>
+  api.patch(`/payment-methods/${id}/`, data, {
+    headers: data instanceof FormData ? { "Content-Type": "multipart/form-data" } : undefined,
+  });
+export const deletePaymentMethod = (id: number) => api.delete(`/payment-methods/${id}/`);

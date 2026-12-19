@@ -2,7 +2,7 @@ from django.db import transaction
 from django.utils import timezone
 from rest_framework import serializers
 from accounts.permissions import IsSeller
-from .models import Payment, PaymentProof
+from .models import Payment, PaymentProof, PaymentMethodConfig
 from sales.models import Order, OrderStatusHistory
 from notifications.services import enqueue_email
 
@@ -187,3 +187,49 @@ class PaymentSerializer(serializers.ModelSerializer):
             "proofs",
         )
         read_only_fields = fields
+
+
+
+
+class PaymentMethodConfigSerializer(serializers.ModelSerializer):
+    instruction_lines = serializers.SerializerMethodField()
+    qr_image_url = serializers.SerializerMethodField()
+    method_type_label = serializers.CharField(source="get_method_type_display", read_only=True)
+
+    class Meta:
+        model = PaymentMethodConfig
+        fields = (
+            "id",
+            "method_type",
+            "method_type_label",
+            "currency",
+            "label",
+            "is_active",
+            "sort_order",
+            "bank_name",
+            "account_number",
+            "account_holder",
+            "document_id",
+            "phone",
+            "email",
+            "extra_instructions",
+            "reference_hint",
+            "qr_image",
+            "qr_image_url",
+            "instruction_lines",
+            "updated_at",
+            "created_at",
+        )
+        read_only_fields = ("id", "created_at", "updated_at", "instruction_lines", "qr_image_url", "method_type_label")
+
+    def get_instruction_lines(self, obj):
+        return obj.instruction_lines()
+
+    def get_qr_image_url(self, obj):
+        if not obj.qr_image:
+            return None
+        request = self.context.get("request")
+        url = obj.qr_image.url
+        if request is not None:
+            return request.build_absolute_uri(url)
+        return url

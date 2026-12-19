@@ -11,8 +11,8 @@ from rest_framework.exceptions import ValidationError, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.throttling import UserRateThrottle
 from accounts.permissions import IsSeller, IsOwnerOrSeller
-from .serializers import PaymentProofSerializer, PaymentSerializer
-from .models import Payment, PaymentProof
+from .serializers import PaymentProofSerializer, PaymentSerializer, PaymentMethodConfigSerializer
+from .models import Payment, PaymentProof, PaymentMethodConfig
 from sales.models import Order, OrderStatusHistory
 from inventory.services import confirm_sale, release_reservations
 from notifications.services import enqueue_email
@@ -170,3 +170,47 @@ class SellerPaymentViewSet(viewsets.ReadOnlyModelViewSet):
             )
             logger.info("Payment rejected payment=%s order=%s", payment.pk, order.pk)
         return Response({"status": payment.status, "order_status": order.status})
+
+
+
+from rest_framework import parsers
+from rest_framework.permissions import AllowAny
+
+
+class PaymentMethodConfigViewSet(viewsets.ModelViewSet):
+    """
+    GET público (solo activos) para checkout.
+    CRUD completo para seller/admin.
+    """
+    serializer_class = PaymentMethodConfigSerializer
+    parser_classes = [parsers.MultiPartParser, parsers.FormParser, parsers.JSONParser]
+    filterset_fields = ("method_type", "currency", "is_active")
+    search_fields = ("label", "account_number", "account_holder")
+
+    def get_queryset(self):
+        qs = PaymentMethodConfig.objects.all()
+        user = self.request.user
+        is_staff = (
+            user.is_authenticated
+            and (
+                getattr(user, "role", None) in ("SELLER", "ADMIN")
+                or getattr(user, "is_staff", False)
+                or getattr(user, "is_superuser", False)
+            )
+        )
+        if self.action in ("list", "retrieve") and not is_staff:
+            qs = qs.filter(is_active=True)
+        currency = self.request.query_params.get("currency")
+        if currency in ("USD", "VES"):
+            qs = qs.filter(currency=currency)
+        return qs.order_by("sort_order", "method_type")
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [AllowAny()]
+        return [IsAuthenticated(), IsSeller()]
+
+    def get_serializer_context(self):
+        ctx = super().get_serializer_context()
+        ctx["request"] = self.request
+        return ctx

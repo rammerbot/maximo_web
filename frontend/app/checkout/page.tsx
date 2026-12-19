@@ -15,7 +15,8 @@ import {
   cartItemName,
 } from "@/types";
 import { parsePrice, formatUsd, formatVes } from "@/lib/currency";
-import { methodsForCurrency, type PaymentMethodId } from "@/lib/paymentMethods";
+import { methodsForCurrency, type PaymentMethodFromApi } from "@/lib/paymentMethods";
+import { getPaymentMethods } from "@/lib/api";
 
 function simpleId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -62,7 +63,8 @@ function CheckoutContent() {
   const router = useRouter();
   const [currency, setCurrency] = useState<"USD" | "VES">("USD");
   const [delivery, setDelivery] = useState<"PICKUP" | "SHIPPING">("PICKUP");
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethodId>("ZELLE");
+  const [paymentMethods, setPaymentMethods] = useState<PaymentMethodFromApi[]>([]);
+  const [paymentMethodId, setPaymentMethodId] = useState<number | null>(null);
   const [address, setAddress] = useState("");
   const [rateInfo, setRateInfo] = useState<ExchangeRate | null>(null);
   const [loading, setLoading] = useState(false);
@@ -77,6 +79,12 @@ function CheckoutContent() {
     getCurrentRate()
       .then((r) => setRateInfo(r.data))
       .catch(() => setRateInfo(null));
+    getPaymentMethods({ page_size: 50 })
+      .then((r) => {
+        const list = (r.data.results || r.data || []) as PaymentMethodFromApi[];
+        setPaymentMethods(list);
+      })
+      .catch(() => setPaymentMethods([]));
   }, [isAuthenticated, fetchCart, router]);
 
   const items = cart?.items || [];
@@ -85,6 +93,9 @@ function CheckoutContent() {
     0
   );
   const vesRate = rateInfo ? parsePrice(rateInfo.ves_per_unit) : 0;
+  const availableMethods = methodsForCurrency(paymentMethods, currency);
+  const selectedMethod =
+    availableMethods.find((m) => m.id === paymentMethodId) || availableMethods[0] || null;
 
   const handleCheckout = async () => {
     setError("");
@@ -96,9 +107,8 @@ function CheckoutContent() {
       setError("Indica la dirección de envío");
       return;
     }
-    const allowed = methodsForCurrency(currency).map((m) => m.id);
-    if (!allowed.includes(paymentMethod)) {
-      setError("Selecciona un método de pago válido para la moneda elegida");
+    if (!selectedMethod) {
+      setError("No hay métodos de pago activos para esta moneda. Contacta a la tienda.");
       return;
     }
     setLoading(true);
@@ -125,7 +135,7 @@ function CheckoutContent() {
         idempotency_key: simpleId(),
       });
       await clear();
-      router.push(`/pedido/${data.id}/pagar?method=${paymentMethod}`);
+      router.push(`/pedido/${data.id}/pagar?method=${selectedMethod.method_type}`);
     } catch (e: unknown) {
       setError(extractError(e));
     } finally {
@@ -195,10 +205,8 @@ function CheckoutContent() {
                 type="button"
                 onClick={() => {
                   setCurrency(c);
-                  const opts = methodsForCurrency(c);
-                  if (opts.length && !opts.some((m) => m.id === paymentMethod)) {
-                    setPaymentMethod(opts[0].id);
-                  }
+                  const opts = methodsForCurrency(paymentMethods, c);
+                  if (opts.length) setPaymentMethodId(opts[0].id);
                 }}
                 className={`px-4 py-2 rounded-lg text-sm font-medium ${
                   currency === c ? "bg-brand-green text-black" : "bg-brand-dark text-gray-300"
@@ -213,13 +221,20 @@ function CheckoutContent() {
         <div>
           <label className="block text-sm text-gray-400 mb-2">Método de pago</label>
           <div className="flex flex-wrap gap-2">
-            {methodsForCurrency(currency).map((m) => (
+            {availableMethods.length === 0 && (
+              <p className="text-xs text-yellow-200">
+                No hay métodos de pago configurados para esta moneda.
+              </p>
+            )}
+            {availableMethods.map((m) => (
               <button
                 key={m.id}
                 type="button"
-                onClick={() => setPaymentMethod(m.id)}
+                onClick={() => setPaymentMethodId(m.id)}
                 className={`px-4 py-2 rounded-lg text-sm font-medium ${
-                  paymentMethod === m.id ? "bg-brand-green text-black" : "bg-brand-dark text-gray-300"
+                  (paymentMethodId ?? selectedMethod?.id) === m.id
+                    ? "bg-brand-green text-black"
+                    : "bg-brand-dark text-gray-300"
                 }`}
               >
                 {m.label}
@@ -227,7 +242,7 @@ function CheckoutContent() {
             ))}
           </div>
           <p className="text-xs text-gray-500 mt-2">
-            Al confirmar verás los datos de la cuenta y podrás cargar la referencia y el comprobante.
+            Al confirmar verás los datos de la cuenta (y QR si aplica) y podrás cargar el comprobante.
           </p>
         </div>
 

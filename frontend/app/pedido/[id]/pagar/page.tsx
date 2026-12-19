@@ -4,9 +4,12 @@ import { useEffect, useMemo, useState, Suspense } from "react";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useAuthStore } from "@/store/auth";
-import { getOrder, uploadProof } from "@/lib/api";
+import { getOrder, uploadProof, getPaymentMethods } from "@/lib/api";
 import type { Order } from "@/types";
-import { getPaymentMethod, type PaymentMethodId } from "@/lib/paymentMethods";
+import {
+  findMethod,
+  type PaymentMethodFromApi,
+} from "@/lib/paymentMethods";
 import { orderStatusLabel } from "@/lib/labels";
 import CustomerOnly from "@/components/CustomerOnly";
 import { Copy, CheckCircle2, Upload } from "lucide-react";
@@ -17,11 +20,10 @@ function PagarContent() {
   const router = useRouter();
   const { isAuthenticated } = useAuthStore();
   const orderId = Number(params.id);
-
-  const methodId = (search.get("method") || "TRANSFERENCIA") as PaymentMethodId;
-  const method = getPaymentMethod(methodId);
+  const methodType = search.get("method") || "";
 
   const [order, setOrder] = useState<Order | null>(null);
+  const [methods, setMethods] = useState<PaymentMethodFromApi[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
@@ -40,17 +42,31 @@ function PagarContent() {
       setLoading(false);
       return;
     }
-    getOrder(orderId)
-      .then((r) => setOrder(r.data))
-      .catch(() => setError("No se pudo cargar el pedido"))
+    Promise.all([
+      getOrder(orderId).then((r) => r.data as Order),
+      getPaymentMethods({ page_size: 50 }).then(
+        (r) => (r.data.results || r.data || []) as PaymentMethodFromApi[]
+      ),
+    ])
+      .then(([ord, meths]) => {
+        setOrder(ord);
+        setMethods(meths);
+      })
+      .catch(() => setError("No se pudo cargar el pedido o los datos de pago"))
       .finally(() => setLoading(false));
   }, [isAuthenticated, orderId, router]);
 
-  const accountLines = useMemo(() => {
-    if (!order || !method) return [];
-    const acc = method.accounts[order.currency];
-    return acc?.lines || [];
-  }, [order, method]);
+  const method = useMemo(() => {
+    if (!order) return undefined;
+    if (methodType) {
+      return findMethod(methods, methodType, order.currency) || findMethod(methods, methodType);
+    }
+    return methods.find((m) => m.currency === order.currency && m.is_active !== false);
+  }, [methods, methodType, order]);
+
+  const accountLines = method?.instruction_lines?.length
+    ? method.instruction_lines
+    : [];
 
   const canUpload =
     order &&
@@ -83,7 +99,7 @@ function PagarContent() {
     try {
       const fd = new FormData();
       fd.append("order_id", String(order.id));
-      fd.append("bank", method?.label || methodId);
+      fd.append("bank", method?.label || method?.method_type || methodType || "Pago");
       fd.append("reference", reference.trim());
       fd.append("amount", String(order.total));
       fd.append("currency", order.currency);
@@ -138,7 +154,7 @@ function PagarContent() {
         </p>
       </div>
 
-      <div className="card space-y-3">
+      <div className="card space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-lg">
             {method?.label || "Pago"} · Monto a pagar
@@ -148,29 +164,46 @@ function PagarContent() {
           </span>
         </div>
         <p className="text-sm text-gray-400">
-          Realiza el pago exacto a la cuenta indicada. Luego carga la referencia y la evidencia.
+          Realiza el pago exacto con los datos siguientes. Luego carga la referencia y la evidencia.
         </p>
-        {accountLines.length > 0 ? (
-          <div className="rounded-lg bg-brand-dark/60 border border-brand-border p-4 space-y-1">
-            {accountLines.map((line) => (
-              <p key={line} className="text-sm text-gray-200 font-mono">
-                {line}
+
+        <div className="flex flex-col sm:flex-row gap-4 items-start">
+          {method?.qr_image_url && (
+            <div className="shrink-0 text-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={method.qr_image_url}
+                alt="Código QR de pago"
+                className="w-40 h-40 object-contain rounded-lg border border-brand-border bg-white p-2"
+              />
+              <p className="text-[11px] text-gray-500 mt-1">Escanea el QR</p>
+            </div>
+          )}
+          <div className="flex-1 w-full">
+            {accountLines.length > 0 ? (
+              <div className="rounded-lg bg-brand-dark/60 border border-brand-border p-4 space-y-1">
+                {accountLines.map((line) => (
+                  <p key={line} className="text-sm text-gray-200 font-mono">
+                    {line}
+                  </p>
+                ))}
+                <button
+                  type="button"
+                  onClick={copyAccounts}
+                  className="mt-3 text-xs text-brand-green inline-flex items-center gap-1 hover:underline"
+                >
+                  <Copy size={14} />
+                  {copied ? "Copiado" : "Copiar datos"}
+                </button>
+              </div>
+            ) : (
+              <p className="text-sm text-yellow-200">
+                No hay datos de cuenta configurados para este método. Contacta a la tienda o elige otro método.
               </p>
-            ))}
-            <button
-              type="button"
-              onClick={copyAccounts}
-              className="mt-3 text-xs text-brand-green inline-flex items-center gap-1 hover:underline"
-            >
-              <Copy size={14} />
-              {copied ? "Copiado" : "Copiar datos"}
-            </button>
+            )}
           </div>
-        ) : (
-          <p className="text-sm text-yellow-200">
-            No hay datos de cuenta para {method?.label} en {order.currency}. Contacta a la tienda.
-          </p>
-        )}
+        </div>
+
         <p className="text-xs text-gray-500">
           Plazo para comprobante:{" "}
           {order.proof_deadline
@@ -199,13 +232,13 @@ function PagarContent() {
           {error && <p className="text-sm text-red-400 break-all">{error}</p>}
           <div>
             <label className="block text-xs text-gray-400 mb-1">
-              {method?.referenceHint || "Número de referencia"} *
+              {method?.reference_hint || "Número de referencia"} *
             </label>
             <input
               className="input-field"
               value={reference}
               onChange={(e) => setReference(e.target.value)}
-              placeholder={method?.referenceHint || "Referencia"}
+              placeholder={method?.reference_hint || "Referencia"}
             />
           </div>
           <div>
@@ -229,7 +262,7 @@ function PagarContent() {
             </div>
             <div>
               <div className="text-xs text-gray-500">Método</div>
-              <div className="font-semibold">{method?.label || methodId}</div>
+              <div className="font-semibold">{method?.label || methodType || "—"}</div>
             </div>
           </div>
           <button
@@ -250,14 +283,6 @@ function PagarContent() {
           </Link>
         </div>
       )}
-
-      <p className="text-xs text-gray-500 text-center">
-        ¿Pagaste con otro método? Puedes volver a{" "}
-        <Link href="/cuenta" className="text-brand-green underline">
-          tu cuenta
-        </Link>{" "}
-        y subir el comprobante desde el pedido.
-      </p>
     </div>
   );
 }

@@ -28,7 +28,7 @@ from catalog.views import (
 )
 from cart.views import CartView
 from sales.views import OrderViewSet, SellerOrderViewSet
-from payments.views import PaymentProofCreateView, SellerPaymentViewSet, PrivateProofView
+from payments.views import PaymentProofCreateView, SellerPaymentViewSet, PrivateProofView, PaymentMethodConfigViewSet
 from shipping.views import ShipmentViewSet
 from core.views import CurrentRateView
 from core.dashboard import DashboardStatsView
@@ -82,6 +82,7 @@ router.register("motorcycle-models", MotorcycleModelViewSet, basename="motorcycl
 router.register("orders", OrderViewSet, basename="orders")
 router.register("seller/orders", SellerOrderViewSet, basename="seller-orders")
 router.register("seller/payments", SellerPaymentViewSet, basename="seller-payments")
+router.register("payment-methods", PaymentMethodConfigViewSet, basename="payment-methods")
 router.register("shipments", ShipmentViewSet, basename="shipments")
 router.register("admin/stock", StockViewSet, basename="admin-stock")
 router.register("admin/stock-movements", StockMovementViewSet, basename="admin-stock-movements")

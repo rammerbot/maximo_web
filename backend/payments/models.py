@@ -53,3 +53,84 @@ class PaymentProof(models.Model):
     )
     uploaded_at = models.DateTimeField(auto_now_add=True)
     original_filename = models.CharField(max_length=255, blank=True)
+
+
+
+def payment_qr_upload_path(instance, filename):
+    ext = filename.rsplit(".", 1)[-1].lower() if "." in filename else "png"
+    return f"payment_methods/qr/{instance.method_type}_{instance.currency}_{uuid.uuid4().hex[:8]}.{ext}"
+
+
+class PaymentMethodConfig(models.Model):
+    """Datos de cuenta/pago gestionados por el admin (no hardcode en el front)."""
+
+    class MethodType(models.TextChoices):
+        PAGO_MOVIL = "PAGO_MOVIL", "Pago móvil"
+        TRANSFERENCIA = "TRANSFERENCIA", "Transferencia bancaria"
+        ZELLE = "ZELLE", "Zelle"
+        BINANCE = "BINANCE", "Binance (USDT)"
+
+    class Currency(models.TextChoices):
+        USD = "USD", "USD"
+        VES = "VES", "VES"
+
+    method_type = models.CharField(max_length=20, choices=MethodType.choices, db_index=True)
+    currency = models.CharField(max_length=3, choices=Currency.choices, db_index=True)
+    label = models.CharField(max_length=120, help_text="Nombre visible para el cliente")
+    is_active = models.BooleanField(default=True, db_index=True)
+    sort_order = models.PositiveSmallIntegerField(default=0)
+
+    # Datos de cuenta
+    bank_name = models.CharField(max_length=120, blank=True)
+    account_number = models.CharField(max_length=80, blank=True, help_text="Cuenta, teléfono o wallet")
+    account_holder = models.CharField(max_length=180, blank=True)
+    document_id = models.CharField(max_length=40, blank=True, help_text="Cédula / RIF")
+    phone = models.CharField(max_length=40, blank=True)
+    email = models.EmailField(blank=True)
+    extra_instructions = models.TextField(
+        blank=True,
+        help_text="Instrucciones adicionales (red Binance, notas, etc.)",
+    )
+    reference_hint = models.CharField(
+        max_length=200,
+        blank=True,
+        default="Número de referencia de la transacción",
+    )
+    qr_image = models.ImageField(
+        upload_to=payment_qr_upload_path,
+        blank=True,
+        null=True,
+        help_text="Código QR para facilitar el pago",
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["sort_order", "method_type", "currency"]
+        unique_together = [("method_type", "currency")]
+        verbose_name = "Método de pago"
+        verbose_name_plural = "Métodos de pago"
+
+    def __str__(self):
+        return f"{self.get_method_type_display()} ({self.currency})"
+
+    def instruction_lines(self):
+        lines = []
+        if self.bank_name:
+            lines.append(f"Banco / red: {self.bank_name}")
+        if self.account_number:
+            lines.append(f"Cuenta / wallet / teléfono: {self.account_number}")
+        if self.account_holder:
+            lines.append(f"A nombre de: {self.account_holder}")
+        if self.document_id:
+            lines.append(f"Cédula / RIF: {self.document_id}")
+        if self.phone:
+            lines.append(f"Teléfono: {self.phone}")
+        if self.email:
+            lines.append(f"Correo: {self.email}")
+        if self.extra_instructions:
+            for part in self.extra_instructions.strip().splitlines():
+                part = part.strip()
+                if part:
+                    lines.append(part)
+        return lines
