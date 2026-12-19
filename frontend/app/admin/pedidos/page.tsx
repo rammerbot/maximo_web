@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   getSellerOrders,
   getSellerPayments,
@@ -9,6 +9,11 @@ import {
   updateOrderStatus,
   fetchProofBlobUrl,
 } from "@/lib/api";
+import {
+  orderStatusLabel,
+  paymentStatusLabel,
+  ORDER_STATUS_ACTIONS,
+} from "@/lib/labels";
 
 type Proof = {
   id: number;
@@ -35,6 +40,42 @@ type PaymentRow = {
   review_note?: string;
   proofs?: Proof[];
 };
+
+type OrderRow = {
+  id: number;
+  status: string;
+  currency: string;
+  total: string;
+  created_at: string;
+  customer_email?: string;
+  delivery_method?: string;
+};
+
+type PaymentFilter = "pending" | "approved" | "rejected" | "all";
+type OrderFilter = "all" | "pending_payment" | "in_progress" | "done" | "cancelled";
+
+const PAYMENT_TABS: { id: PaymentFilter; label: string; statuses: string[] }[] = [
+  { id: "pending", label: "Por aprobar", statuses: ["UNDER_REVIEW"] },
+  { id: "approved", label: "Aprobados", statuses: ["APPROVED"] },
+  { id: "rejected", label: "Rechazados", statuses: ["REJECTED"] },
+  { id: "all", label: "Todos", statuses: [] },
+];
+
+const ORDER_TABS: { id: OrderFilter; label: string; statuses: string[] }[] = [
+  {
+    id: "pending_payment",
+    label: "Pago pendiente",
+    statuses: ["AWAITING_PROOF", "UNDER_REVIEW", "PAYMENT_REJECTED"],
+  },
+  {
+    id: "in_progress",
+    label: "En proceso",
+    statuses: ["PAID", "PREPARING", "READY_PICKUP", "SHIPPED"],
+  },
+  { id: "done", label: "Entregados", statuses: ["COMPLETED"] },
+  { id: "cancelled", label: "Cancelados", statuses: ["CANCELLED"] },
+  { id: "all", label: "Todos", statuses: [] },
+];
 
 function ProofViewer({ proofs }: { proofs?: Proof[] }) {
   const [urls, setUrls] = useState<Record<number, string>>({});
@@ -85,7 +126,7 @@ function ProofViewer({ proofs }: { proofs?: Proof[] }) {
         return (
           <div key={p.id} className="space-y-2">
             <p className="text-xs text-gray-400">
-              {p.original_filename || `Comprobante #${p.id}`} ·{" "}
+              {p.original_filename || `Comprobante nº ${p.id}`} ·{" "}
               {new Date(p.uploaded_at).toLocaleString("es")}
             </p>
             {!url && <p className="text-xs text-gray-500">Cargando archivo…</p>}
@@ -130,29 +171,93 @@ function ProofViewer({ proofs }: { proofs?: Proof[] }) {
   );
 }
 
+function StatusBadge({ label, tone }: { label: string; tone?: "ok" | "warn" | "bad" | "neutral" }) {
+  const cls =
+    tone === "ok"
+      ? "bg-brand-green/15 text-brand-green"
+      : tone === "warn"
+        ? "bg-yellow-500/15 text-yellow-200"
+        : tone === "bad"
+          ? "bg-red-500/15 text-red-300"
+          : "bg-white/10 text-gray-300";
+  return <span className={`text-xs px-2 py-0.5 rounded font-medium ${cls}`}>{label}</span>;
+}
+
+function paymentTone(status: string): "ok" | "warn" | "bad" | "neutral" {
+  if (status === "APPROVED") return "ok";
+  if (status === "REJECTED") return "bad";
+  if (status === "UNDER_REVIEW") return "warn";
+  return "neutral";
+}
+
+function orderTone(status: string): "ok" | "warn" | "bad" | "neutral" {
+  if (status === "COMPLETED" || status === "PAID") return "ok";
+  if (status === "CANCELLED" || status === "PAYMENT_REJECTED") return "bad";
+  if (status === "AWAITING_PROOF" || status === "UNDER_REVIEW") return "warn";
+  return "neutral";
+}
+
 export default function AdminOrdersPage() {
-  const [orders, setOrders] = useState<Array<Record<string, unknown>>>([]);
+  const [orders, setOrders] = useState<OrderRow[]>([]);
   const [payments, setPayments] = useState<PaymentRow[]>([]);
+  const [ordersCount, setOrdersCount] = useState(0);
+  const [paymentsCount, setPaymentsCount] = useState(0);
   const [msg, setMsg] = useState("");
   const [tab, setTab] = useState<"pagos" | "pedidos">("pagos");
+  const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("pending");
+  const [orderFilter, setOrderFilter] = useState<OrderFilter>("all");
   const [expanded, setExpanded] = useState<number | null>(null);
+  const [page, setPage] = useState(1);
+  const pageSize = 15;
 
   const load = () => {
-    getSellerOrders({ page_size: 50 }).then((r) => setOrders(r.data.results || r.data || [])).catch(console.error);
-    getSellerPayments({ page_size: 50 })
-      .then((r) => setPayments(r.data.results || r.data || []))
+    getSellerOrders({ page: String(page), page_size: String(pageSize) })
+      .then((r) => {
+        const list = r.data.results || (Array.isArray(r.data) ? r.data : []);
+        setOrders(list);
+        setOrdersCount(r.data.count ?? list.length);
+      })
+      .catch(console.error);
+    getSellerPayments({ page: String(page), page_size: String(Math.max(pageSize, 50)) })
+      .then((r) => {
+        const list = r.data.results || (Array.isArray(r.data) ? r.data : []);
+        setPayments(list);
+        setPaymentsCount(r.data.count ?? list.length);
+      })
       .catch(console.error);
   };
 
   useEffect(() => {
     load();
-  }, []);
+  }, [page]);
+
+  const filteredPayments = useMemo(() => {
+    const tabDef = PAYMENT_TABS.find((t) => t.id === paymentFilter);
+    if (!tabDef || !tabDef.statuses.length) return payments;
+    return payments.filter((p) => tabDef.statuses.includes(p.status));
+  }, [payments, paymentFilter]);
+
+  const filteredOrders = useMemo(() => {
+    const tabDef = ORDER_TABS.find((t) => t.id === orderFilter);
+    if (!tabDef || !tabDef.statuses.length) return orders;
+    return orders.filter((o) => tabDef.statuses.includes(o.status));
+  }, [orders, orderFilter]);
+
+  const paymentCounts = useMemo(() => {
+    const c: Record<string, number> = { pending: 0, approved: 0, rejected: 0, all: payments.length };
+    for (const p of payments) {
+      if (p.status === "UNDER_REVIEW") c.pending++;
+      else if (p.status === "APPROVED") c.approved++;
+      else if (p.status === "REJECTED") c.rejected++;
+    }
+    return c;
+  }, [payments]);
 
   const doApprove = async (id: number) => {
     if (!confirm("¿Aprobar este pago y descontar stock?")) return;
     try {
       await approvePayment(id, "Aprobado desde panel");
-      setMsg(`Pago #${id} aprobado — stock descontado`);
+      setMsg(`Pago nº ${id} aprobado — stock descontado`);
       load();
     } catch (e: unknown) {
       const ax = e as { response?: { data?: unknown } };
@@ -164,7 +269,7 @@ export default function AdminOrdersPage() {
     const note = prompt("Motivo del rechazo:") || "Rechazado";
     try {
       await rejectPayment(id, note);
-      setMsg(`Pago #${id} rechazado`);
+      setMsg(`Pago nº ${id} rechazado`);
       load();
     } catch (e: unknown) {
       const ax = e as { response?: { data?: unknown } };
@@ -175,7 +280,7 @@ export default function AdminOrdersPage() {
   const setStatus = async (id: number, status: string) => {
     try {
       await updateOrderStatus(id, status);
-      setMsg(`Pedido #${id} → ${status}`);
+      setMsg(`Pedido nº ${id} actualizado a: ${orderStatusLabel(status)}`);
       load();
     } catch (e: unknown) {
       const ax = e as { response?: { data?: unknown } };
@@ -183,43 +288,83 @@ export default function AdminOrdersPage() {
     }
   };
 
+  const totalPages = Math.max(
+    1,
+    Math.ceil((tab === "pedidos" ? ordersCount : paymentsCount) / pageSize)
+  );
+
   return (
     <div>
-      <h1 className="heading-lg mb-6">Pedidos y pagos</h1>
-      <div className="flex gap-2 mb-6">
+      <h1 className="heading-lg mb-2">Pedidos y pagos</h1>
+      <p className="text-gray-400 text-sm mb-6">
+        Revisa comprobantes, aprueba o rechaza pagos y avanza el estado de cada pedido.
+      </p>
+
+      <div className="flex gap-2 mb-4 flex-wrap">
         <button
           className={`px-4 py-2 rounded-lg text-sm ${tab === "pagos" ? "bg-brand-green text-black" : "bg-brand-card text-gray-300"}`}
-          onClick={() => setTab("pagos")}
+          onClick={() => {
+            setTab("pagos");
+            setPage(1);
+          }}
         >
           Pagos / comprobantes
         </button>
         <button
           className={`px-4 py-2 rounded-lg text-sm ${tab === "pedidos" ? "bg-brand-green text-black" : "bg-brand-card text-gray-300"}`}
-          onClick={() => setTab("pedidos")}
+          onClick={() => {
+            setTab("pedidos");
+            setPage(1);
+          }}
         >
-          Pedidos
+          Lista de pedidos
         </button>
       </div>
+
       {msg && <p className="text-sm text-brand-green mb-4 break-all">{msg}</p>}
 
       {tab === "pagos" && (
         <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {PAYMENT_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setPaymentFilter(t.id)}
+                className={`px-3 py-1.5 rounded-full text-xs border ${
+                  paymentFilter === t.id
+                    ? "border-brand-green bg-brand-green/15 text-brand-green"
+                    : "border-brand-border text-gray-400"
+                }`}
+              >
+                {t.label}
+                <span className="ml-1 opacity-70">({paymentCounts[t.id] ?? 0})</span>
+              </button>
+            ))}
+          </div>
+
           <p className="text-sm text-gray-400">
             Verifica banco, referencia, importe y la imagen del comprobante antes de aprobar.
           </p>
-          {payments.length === 0 && (
-            <div className="card text-gray-500 text-sm">No hay pagos registrados.</div>
+
+          {filteredPayments.length === 0 && (
+            <div className="card text-gray-500 text-sm">No hay pagos en este grupo.</div>
           )}
-          {payments.map((p) => (
+
+          {filteredPayments.map((p) => (
             <div key={p.id} className="card space-y-3">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="font-black">Pago #{p.id}</span>
-                    <span className="text-xs px-2 py-0.5 rounded bg-brand-green/10 text-brand-green">
-                      {p.status}
-                    </span>
-                    <span className="text-xs text-gray-500">Pedido #{p.order_number}</span>
+                    <span className="font-black">Pago nº {p.id}</span>
+                    <StatusBadge label={paymentStatusLabel(p.status)} tone={paymentTone(p.status)} />
+                    <span className="text-xs text-gray-500">Pedido nº {p.order_number}</span>
+                    {p.order_status && (
+                      <StatusBadge
+                        label={orderStatusLabel(p.order_status)}
+                        tone={orderTone(p.order_status)}
+                      />
+                    )}
                   </div>
                   <p className="text-sm text-gray-400 mt-1">{p.customer_email}</p>
                   <p className="text-xs text-gray-500">
@@ -244,7 +389,7 @@ export default function AdminOrdersPage() {
                     className="btn-outline text-xs py-2"
                     onClick={() => setExpanded(expanded === p.id ? null : p.id)}
                   >
-                    {expanded === p.id ? "Ocultar comprobante" : "Ver comprobante"}
+                    {expanded === p.id ? "Ocultar detalle" : "Ver detalle"}
                   </button>
                 </div>
               </div>
@@ -255,11 +400,11 @@ export default function AdminOrdersPage() {
                   <div className="font-semibold text-white">{p.bank || "—"}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-gray-500">Nº referencia / comprobante</div>
+                  <div className="text-xs text-gray-500">Nº referencia</div>
                   <div className="font-semibold text-brand-green break-all">{p.reference || "—"}</div>
                 </div>
                 <div>
-                  <div className="text-xs text-gray-500">Monto declarado (fijo)</div>
+                  <div className="text-xs text-gray-500">Monto declarado</div>
                   <div className="font-semibold">
                     {p.currency} {p.amount}
                   </div>
@@ -272,11 +417,10 @@ export default function AdminOrdersPage() {
                 </div>
               </div>
 
-              {/* Vista previa siempre visible si hay imagen */}
               {p.proofs && p.proofs.length > 0 && (
                 <div className="border-t border-brand-border pt-3">
                   <p className="text-xs text-gray-500 mb-2">Comprobante adjunto</p>
-                  {(expanded === p.id || true) && <ProofViewer proofs={p.proofs} />}
+                  <ProofViewer proofs={p.proofs} />
                 </div>
               )}
 
@@ -284,7 +428,7 @@ export default function AdminOrdersPage() {
                 <div className="text-sm bg-brand-dark/50 rounded-lg p-3 space-y-2">
                   <div>
                     <span className="text-gray-500">Estado del pedido: </span>
-                    {p.order_status || "—"}
+                    {orderStatusLabel(p.order_status)}
                   </div>
                   {p.review_note && (
                     <div>
@@ -306,47 +450,95 @@ export default function AdminOrdersPage() {
       )}
 
       {tab === "pedidos" && (
-        <div className="card overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="text-left text-gray-500 border-b border-brand-border">
-                <th className="py-2 pr-3">#</th>
-                <th className="py-2 pr-3">Estado</th>
-                <th className="py-2 pr-3">Total</th>
-                <th className="py-2 pr-3">Fecha</th>
-                <th className="py-2">Avanzar estado</th>
-              </tr>
-            </thead>
-            <tbody>
-              {orders.map((o) => (
-                <tr key={o.id as number} className="border-b border-brand-border/50">
-                  <td className="py-2 pr-3 font-bold">{o.id as number}</td>
-                  <td className="py-2 pr-3">
-                    <span className="text-xs px-2 py-0.5 rounded bg-brand-green/10 text-brand-green">
-                      {o.status as string}
-                    </span>
-                  </td>
-                  <td className="py-2 pr-3">
-                    {o.currency as string} {o.total as string}
-                  </td>
-                  <td className="py-2 pr-3 text-gray-500">
-                    {new Date(o.created_at as string).toLocaleString("es")}
-                  </td>
-                  <td className="py-2 flex flex-wrap gap-1">
-                    {["PREPARING", "READY_PICKUP", "SHIPPED", "COMPLETED"].map((s) => (
-                      <button
-                        key={s}
-                        className="text-[10px] px-2 py-1 rounded bg-white/5 hover:bg-brand-green/20"
-                        onClick={() => setStatus(o.id as number, s)}
-                      >
-                        {s}
-                      </button>
-                    ))}
-                  </td>
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-2">
+            {ORDER_TABS.map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setOrderFilter(t.id)}
+                className={`px-3 py-1.5 rounded-full text-xs border ${
+                  orderFilter === t.id
+                    ? "border-brand-green bg-brand-green/15 text-brand-green"
+                    : "border-brand-border text-gray-400"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="card overflow-x-auto">
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-gray-500 border-b border-brand-border">
+                  <th className="py-2 pr-3">Pedido</th>
+                  <th className="py-2 pr-3">Estado</th>
+                  <th className="py-2 pr-3">Total</th>
+                  <th className="py-2 pr-3">Fecha</th>
+                  <th className="py-2">Acciones</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {filteredOrders.map((o) => (
+                  <tr key={o.id} className="border-b border-brand-border/50 align-top">
+                    <td className="py-3 pr-3 font-bold">nº {o.id}</td>
+                    <td className="py-3 pr-3">
+                      <StatusBadge label={orderStatusLabel(o.status)} tone={orderTone(o.status)} />
+                    </td>
+                    <td className="py-3 pr-3 whitespace-nowrap">
+                      {o.currency} {o.total}
+                    </td>
+                    <td className="py-3 pr-3 text-gray-500 whitespace-nowrap">
+                      {new Date(o.created_at).toLocaleString("es")}
+                    </td>
+                    <td className="py-3">
+                      <div className="flex flex-wrap gap-1">
+                        {ORDER_STATUS_ACTIONS.map((s) => (
+                          <button
+                            key={s.code}
+                            type="button"
+                            className="text-[11px] px-2 py-1 rounded bg-white/5 hover:bg-brand-green/20"
+                            onClick={() => setStatus(o.id, s.code)}
+                            title={`Marcar como ${s.label}`}
+                          >
+                            {s.label}
+                          </button>
+                        ))}
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            {!filteredOrders.length && (
+              <p className="text-gray-500 text-sm py-8 text-center">No hay pedidos en este grupo.</p>
+            )}
+          </div>
+        </div>
+      )}
+
+      {totalPages > 1 && (
+        <div className="flex items-center justify-center gap-3 mt-6">
+          <button
+            type="button"
+            className="btn-outline text-xs py-1.5 disabled:opacity-40"
+            disabled={page <= 1}
+            onClick={() => setPage((p) => Math.max(1, p - 1))}
+          >
+            Anterior
+          </button>
+          <span className="text-xs text-gray-400">
+            Página {page} de {totalPages}
+          </span>
+          <button
+            type="button"
+            className="btn-outline text-xs py-1.5 disabled:opacity-40"
+            disabled={page >= totalPages}
+            onClick={() => setPage((p) => p + 1)}
+          >
+            Siguiente
+          </button>
         </div>
       )}
     </div>

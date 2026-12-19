@@ -159,7 +159,7 @@ export const rejectPayment = (id: number, note?: string) =>
   api.post(`/seller/payments/${id}/reject/`, { note });
 export const getAdminUsers = () => api.get("/admin/users/");
 export const createSeller = (data: Record<string, unknown>) => api.post("/admin/users/", data);
-export const getAuditLog = () => api.get("/admin/audit/");
+export const getAuditLog = (params?: Record<string, string | number>) => api.get("/admin/audit/", { params });
 
 // Catalog admin CRUD
 export const createCategory = (data: Record<string, unknown>) => api.post("/categories/", data);

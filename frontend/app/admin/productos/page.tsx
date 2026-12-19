@@ -45,19 +45,39 @@ export default function AdminProductsPage() {
   const [count, setCount] = useState(0);
   const pageSize = 25;
 
+  const asList = <T,>(data: unknown): T[] => {
+    if (Array.isArray(data)) return data as T[];
+    if (data && typeof data === "object" && Array.isArray((data as { results?: unknown }).results)) {
+      return (data as { results: T[] }).results;
+    }
+    return [];
+  };
+
   const load = () => {
     getProducts({ page: String(page), page_size: String(pageSize) })
       .then((r) => {
-        setProducts(r.data.results || r.data || []);
-        setCount(r.data.count ?? (r.data.results || r.data || []).length);
+        const list = asList<Product>(r.data);
+        setProducts(list);
+        setCount(
+          typeof r.data?.count === "number" ? r.data.count : list.length
+        );
       })
-      .catch(console.error);
+      .catch((e) => {
+        console.error(e);
+        setErr("No se pudieron cargar productos");
+      });
     getCategories({ page_size: "100" })
-      .then((r) => setCategories(r.data.results || r.data || []))
-      .catch(console.error);
-    getBrands()
-      .then((r) => setBrands(r.data.results || (Array.isArray(r.data) ? r.data : r.data.results) || []))
-      .catch(console.error);
+      .then((r) => setCategories(asList<Category>(r.data)))
+      .catch((e) => {
+        console.error(e);
+        setErr("No se pudieron cargar categorías. Revisa sesión/API.");
+      });
+    getBrands({ page_size: "100" })
+      .then((r) => setBrands(asList<Brand>(r.data)))
+      .catch((e) => {
+        console.error(e);
+        setErr((prev) => prev || "No se pudieron cargar marcas");
+      });
   };
 
   useEffect(() => {
@@ -163,8 +183,10 @@ export default function AdminProductsPage() {
     }
   };
 
-  const activeCategories = categories.filter((c) => c.is_active);
-  const visible = showInactive ? products : products.filter((p) => p.is_active);
+  // Activa si is_active no es explícitamente false (cubre true, 1, undefined en datos viejos)
+  const isActiveFlag = (v: unknown) => v !== false && v !== 0 && v !== "false" && v !== "False";
+  const activeCategories = categories.filter((c) => isActiveFlag(c.is_active));
+  const visible = showInactive ? products : products.filter((p) => isActiveFlag(p.is_active));
 
   return (
     <div>

@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { getDashboard } from "@/lib/api";
 import { AlertTriangle, DollarSign, Package, Clock, ShoppingCart } from "lucide-react";
-import Link from "next/link";
+import Link from "next/link"
+import { orderStatusLabel } from "@/lib/labels";
 
 interface DashData {
   kpis: Record<string, string | number>;
@@ -124,7 +125,7 @@ export default function AdminDashboard() {
                   <td className="py-2 pr-4 font-bold">{o.id}</td>
                   <td className="py-2 pr-4 text-gray-300">{o.customer__email}</td>
                   <td className="py-2 pr-4">
-                    <span className="text-xs px-2 py-0.5 rounded bg-brand-green/10 text-brand-green">{o.status}</span>
+                    <span className="text-xs px-2 py-0.5 rounded bg-brand-green/10 text-brand-green">{orderStatusLabel(o.status)}</span>
                   </td>
                   <td className="py-2 pr-4">{o.currency} {o.total}</td>
                   <td className="py-2 text-gray-500">{new Date(o.created_at).toLocaleString("es")}</td>

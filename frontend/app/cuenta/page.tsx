@@ -7,18 +7,7 @@ import { getOrders, uploadProof, getMe } from "@/lib/api";
 import api from "@/lib/api";
 import type { Order, User } from "@/types";
 import { Package, Upload, User as UserIcon, KeyRound, Save } from "lucide-react";
-
-const statusLabels: Record<string, string> = {
-  AWAITING_PROOF: "Pendiente de comprobante",
-  UNDER_REVIEW: "Pago en revisión",
-  PAYMENT_REJECTED: "Pago rechazado",
-  PAID: "Pagado",
-  PREPARING: "En preparación",
-  READY_PICKUP: "Listo para retirar",
-  SHIPPED: "Despachado",
-  COMPLETED: "Entregado",
-  CANCELLED: "Cancelado",
-};
+import { orderStatusLabel } from "@/lib/labels";
 
 function AccountContent() {
   const { user, isAuthenticated, logout, setUser, fetchUser } = useAuthStore();
@@ -268,7 +257,7 @@ function AccountContent() {
                       <div className="flex items-center gap-3 mb-1 flex-wrap">
                         <span className="font-black text-white">Pedido #{order.id}</span>
                         <span className="text-xs px-2 py-0.5 rounded-full bg-brand-green/10 text-brand-green font-semibold">
-                          {statusLabels[order.status] || order.status}
+                          {orderStatusLabel(order.status)}
                         </span>
                       </div>
                       <p className="text-sm text-gray-400">
