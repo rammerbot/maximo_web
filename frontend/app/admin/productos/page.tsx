@@ -16,6 +16,8 @@ import type { Product, Category } from "@/types";
 interface Brand { id: number; name: string; is_active?: boolean; }
 import { Plus, Pencil, Ban, RotateCcw, Trash2 } from "lucide-react";
 import Link from "next/link";
+import ConfirmModal from "@/components/ui/ConfirmModal";
+import { useToast } from "@/components/ui/Toast";
 
 const empty = {
   sku: "",
@@ -31,6 +33,8 @@ const empty = {
 };
 
 export default function AdminProductsPage() {
+  const toast = useToast();
+  const [confirmAction, setConfirmAction] = useState<null | { type: "suspend" | "delete"; id: number }>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([])
   const [brands, setBrands] = useState<Brand[]>([]);
@@ -111,9 +115,11 @@ export default function AdminProductsPage() {
       if (editId) {
         await updateProduct(editId, fd);
         setMsg("Producto actualizado (auditoría registrada)");
+        toast.success("Producto actualizado");
       } else {
         await createProduct(fd);
         setMsg("Producto creado (auditoría registrada)");
+        toast.success("Producto creado");
       }
       setOpen(false);
       setEditId(null);
@@ -149,14 +155,32 @@ export default function AdminProductsPage() {
   };
 
   const suspend = async (id: number) => {
-    if (!confirm("¿Suspender este producto? Dejará de verse en la tienda.")) return;
+    setConfirmAction({ type: "suspend", id });
+  };
+
+  const remove = async (id: number) => {
+    setConfirmAction({ type: "delete", id });
+  };
+
+  const runConfirmAction = async () => {
+    if (!confirmAction) return;
+    const { type, id } = confirmAction;
     try {
-      await deactivateProduct(id);
-      setMsg("Producto suspendido");
+      if (type === "suspend") {
+        await deactivateProduct(id);
+        setMsg("Producto suspendido");
+        toast.success("Producto suspendido");
+      } else {
+        await hardDeleteProduct(id);
+        setMsg("Producto eliminado");
+        toast.success("Producto eliminado");
+      }
+      setConfirmAction(null);
       load();
     } catch (e: unknown) {
       const ax = e as { response?: { data?: unknown } };
       setErr(JSON.stringify(ax.response?.data || "Error"));
+      toast.error("No se pudo completar la acción");
     }
   };
 
@@ -164,22 +188,12 @@ export default function AdminProductsPage() {
     try {
       await reactivateProduct(id);
       setMsg("Producto reactivado");
+      toast.success("Producto reactivado");
       load();
     } catch (e: unknown) {
       const ax = e as { response?: { data?: unknown } };
       setErr(JSON.stringify(ax.response?.data || "Error"));
-    }
-  };
-
-  const remove = async (id: number) => {
-    if (!confirm("¿Eliminar definitivamente este producto? Esta acción queda en auditoría.")) return;
-    try {
-      await hardDeleteProduct(id);
-      setMsg("Producto eliminado");
-      load();
-    } catch (e: unknown) {
-      const ax = e as { response?: { data?: unknown } };
-      setErr(JSON.stringify(ax.response?.data || "Error"));
+      toast.error("No se pudo reactivar");
     }
   };
 
@@ -421,5 +435,20 @@ export default function AdminProductsPage() {
         </div>
       )}
     </div>
+
+      <ConfirmModal
+        open={!!confirmAction}
+        title={confirmAction?.type === "delete" ? "Eliminar producto" : "Suspender producto"}
+        description={
+          confirmAction?.type === "delete"
+            ? "¿Eliminar definitivamente este producto? La acción queda registrada en auditoría."
+            : "¿Suspender este producto? Dejará de verse en la tienda."
+        }
+        confirmLabel={confirmAction?.type === "delete" ? "Sí, eliminar" : "Sí, suspender"}
+        danger={confirmAction?.type === "delete"}
+        onConfirm={runConfirmAction}
+        onCancel={() => setConfirmAction(null)}
+      />
+
   );
 }

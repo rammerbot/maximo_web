@@ -7,6 +7,8 @@ import {
   updatePaymentMethod,
   deletePaymentMethod,
 } from "@/lib/api";
+import ConfirmModal from "@/components/ui/ConfirmModal";
+import { useToast } from "@/components/ui/Toast";
 
 type MethodRow = {
   id: number;
@@ -51,6 +53,8 @@ const emptyForm = {
 };
 
 export default function AdminPaymentMethodsPage() {
+  const toast = useToast();
+  const [deleteId, setDeleteId] = useState<number | null>(null);
   const [items, setItems] = useState<MethodRow[]>([]);
   const [form, setForm] = useState({ ...emptyForm });
   const [editId, setEditId] = useState<number | null>(null);
@@ -118,10 +122,10 @@ export default function AdminPaymentMethodsPage() {
 
       if (editId) {
         await updatePaymentMethod(editId, fd);
-        setMsg("Método de pago actualizado");
+        setMsg("Método de pago actualizado"); toast.success("Método actualizado");
       } else {
         await createPaymentMethod(fd);
-        setMsg("Método de pago creado");
+        setMsg("Método de pago creado"); toast.success("Método creado");
       }
       setOpen(false);
       load();
@@ -134,10 +138,16 @@ export default function AdminPaymentMethodsPage() {
   };
 
   const remove = async (id: number) => {
-    if (!confirm("¿Eliminar este método de pago?")) return;
+    setDeleteId(id);
+  };
+
+  const runDelete = async () => {
+    if (deleteId == null) return;
     try {
-      await deletePaymentMethod(id);
+      await deletePaymentMethod(deleteId);
       setMsg("Eliminado");
+      toast.success("Método de pago eliminado");
+      setDeleteId(null);
       load();
     } catch (e: unknown) {
       const ax = e as { response?: { data?: unknown } };
@@ -380,5 +390,16 @@ export default function AdminPaymentMethodsPage() {
         )}
       </div>
     </div>
+
+      <ConfirmModal
+        open={deleteId != null}
+        title="Eliminar método de pago"
+        description="¿Eliminar este método? Los clientes dejarán de verlo en el checkout."
+        confirmLabel="Sí, eliminar"
+        danger
+        onConfirm={runDelete}
+        onCancel={() => setDeleteId(null)}
+      />
+
   );
 }

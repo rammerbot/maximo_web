@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useCartStore } from "@/store/cart";
 import { useAuthStore } from "@/store/auth";
@@ -16,8 +16,12 @@ import {
   cartItemImage,
 } from "@/types";
 import { formatUsd, formatVes } from "@/lib/currency";
+import { useToast } from "@/components/ui/Toast";
+import ConfirmModal from "@/components/ui/ConfirmModal";
 
 function CartContent() {
+  const toast = useToast();
+  const [clearOpen, setClearOpen] = useState(false);
   const { cart, loading, fetchCart, updateItem, clear } = useCartStore();
   const { isAuthenticated } = useAuthStore();
   const router = useRouter();
@@ -125,7 +129,8 @@ function CartContent() {
                   </button>
                 </div>
                 <button
-                  onClick={() => updateItem(item.id, 0)}
+                  type="button"
+                  onClick={() => updateItem(item.id, 0).then(() => toast.info("Producto quitado del carrito")).catch(() => toast.error("No se pudo quitar"))}
                   className="p-2 text-gray-500 hover:text-red-400"
                   title="Quitar"
                 >
@@ -146,7 +151,7 @@ function CartContent() {
           <DualPrice priceUsd={totalUsd} rate={rate} />
         </div>
         <div className="flex gap-3 flex-wrap">
-          <button onClick={() => clear()} className="btn-outline text-xs">
+          <button onClick={() => setClearOpen(true)} className="btn-outline text-xs">
             Vaciar
           </button>
           <button onClick={() => router.push("/checkout")} className="btn-primary">
@@ -154,6 +159,24 @@ function CartContent() {
           </button>
         </div>
       </div>
+
+      <ConfirmModal
+        open={clearOpen}
+        title="Vaciar carrito"
+        description="Se eliminarán todos los productos del carrito. ¿Continuar?"
+        confirmLabel="Sí, vaciar"
+        danger
+        onConfirm={async () => {
+          try {
+            await clear();
+            toast.success("Carrito vaciado");
+            setClearOpen(false);
+          } catch {
+            toast.error("No se pudo vaciar el carrito");
+          }
+        }}
+        onCancel={() => setClearOpen(false)}
+      />
     </div>
   );
 }

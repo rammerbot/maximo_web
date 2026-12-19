@@ -17,6 +17,7 @@ import {
 import { parsePrice, formatUsd, formatVes } from "@/lib/currency";
 import { methodsForCurrency, type PaymentMethodFromApi } from "@/lib/paymentMethods";
 import { getPaymentMethods } from "@/lib/api";
+import { useToast } from "@/components/ui/Toast";
 
 function simpleId() {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
@@ -58,6 +59,7 @@ function extractError(e: unknown): string {
 }
 
 function CheckoutContent() {
+  const toast = useToast();
   const { isAuthenticated } = useAuthStore();
   const { cart, fetchCart, clear } = useCartStore();
   const router = useRouter();
@@ -135,9 +137,12 @@ function CheckoutContent() {
         idempotency_key: simpleId(),
       });
       await clear();
+      toast.success("Pedido creado. Completa el pago.");
       router.push(`/pedido/${data.id}/pagar?method=${selectedMethod.method_type}`);
     } catch (e: unknown) {
-      setError(extractError(e));
+      const msg = extractError(e);
+      setError(msg);
+      toast.error(msg);
     } finally {
       setLoading(false);
     }

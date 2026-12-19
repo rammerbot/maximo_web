@@ -8,6 +8,8 @@ import api from "@/lib/api";
 import type { Order, User } from "@/types";
 import { Package, Upload, User as UserIcon, KeyRound, Save } from "lucide-react";
 import { orderStatusLabel } from "@/lib/labels";
+import { useToast } from "@/components/ui/Toast";
+import ConfirmModal from "@/components/ui/ConfirmModal";
 
 function AccountContent() {
   const { user, isAuthenticated, logout, setUser, fetchUser } = useAuthStore();
@@ -18,6 +20,8 @@ function AccountContent() {
   const [pwd, setPwd] = useState({ old_password: "", new_password: "", confirm: "" });
   const [msg, setMsg] = useState("");
   const [err, setErr] = useState("");
+  const toast = useToast();
+  const [logoutOpen, setLogoutOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [proofOrderId, setProofOrderId] = useState<number | null>(null);
   const [proofForm, setProofForm] = useState({
@@ -66,6 +70,7 @@ function AccountContent() {
       });
       setUser(data);
       setMsg("Perfil actualizado correctamente.");
+      toast.success("Perfil actualizado correctamente.");
     } catch (e: unknown) {
       const ax = e as { response?: { data?: Record<string, string[]> } };
       setErr(JSON.stringify(ax.response?.data || "Error al guardar"));
@@ -89,6 +94,7 @@ function AccountContent() {
         new_password: pwd.new_password,
       });
       setMsg("Contraseña actualizada.");
+      toast.success("Contraseña actualizada.");
       setPwd({ old_password: "", new_password: "", confirm: "" });
     } catch (e: unknown) {
       const ax = e as { response?: { data?: { detail?: string; new_password?: string[] } } };
@@ -136,6 +142,7 @@ function AccountContent() {
       const r = await getOrders();
       setOrders(r.data.results || r.data || []);
       setMsg("Comprobante enviado. El pago quedó en revisión.");
+      toast.success("Comprobante enviado. El pago quedó en revisión.");
       setProofOrderId(null);
       setProofForm({ bank: "", reference: "", amount: "", currency: "USD", file: null });
     } catch (e: unknown) {
@@ -166,7 +173,7 @@ function AccountContent() {
             )}
           </p>
         </div>
-        <button onClick={logout} className="btn-outline text-xs">Cerrar sesión</button>
+        <button type="button" onClick={() => setLogoutOpen(true)} className="btn-outline text-xs">Cerrar sesión</button>
       </div>
 
       <div className="flex gap-2 mb-8 flex-wrap">
@@ -380,6 +387,20 @@ function AccountContent() {
       )}
     </div>
   );
+      <ConfirmModal
+        open={logoutOpen}
+        title="Cerrar sesión"
+        description="¿Seguro que deseas salir de tu cuenta?"
+        confirmLabel="Sí, cerrar sesión"
+        cancelLabel="Cancelar"
+        onConfirm={() => {
+          setLogoutOpen(false);
+          logout();
+          toast.info("Sesión cerrada");
+        }}
+        onCancel={() => setLogoutOpen(false)}
+      />
+
 }
 
 export default function AccountPage() {
