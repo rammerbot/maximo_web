@@ -12,7 +12,6 @@ import {
 import {
   orderStatusLabel,
   paymentStatusLabel,
-  ORDER_STATUS_ACTIONS,
 } from "@/lib/labels";
 
 type Proof = {
@@ -49,10 +48,15 @@ type OrderRow = {
   created_at: string;
   customer_email?: string;
   delivery_method?: string;
+  delivery_address?: string;
+  tracking_number?: string;
+  shipped_at?: string | null;
+  picked_up_at?: string | null;
+  paid_at?: string | null;
 };
 
 type PaymentFilter = "pending" | "approved" | "rejected" | "all";
-type OrderFilter = "all" | "pending_payment" | "in_progress" | "done" | "cancelled";
+type FulfillFilter = "pickup_pending" | "ship_pending" | "done" | "all";
 
 const PAYMENT_TABS: { id: PaymentFilter; label: string; statuses: string[] }[] = [
   { id: "pending", label: "Por aprobar", statuses: ["UNDER_REVIEW"] },
@@ -61,21 +65,14 @@ const PAYMENT_TABS: { id: PaymentFilter; label: string; statuses: string[] }[] =
   { id: "all", label: "Todos", statuses: [] },
 ];
 
-const ORDER_TABS: { id: OrderFilter; label: string; statuses: string[] }[] = [
-  {
-    id: "pending_payment",
-    label: "Pago pendiente",
-    statuses: ["AWAITING_PROOF", "UNDER_REVIEW", "PAYMENT_REJECTED"],
-  },
-  {
-    id: "in_progress",
-    label: "En proceso",
-    statuses: ["PAID", "PREPARING", "READY_PICKUP", "SHIPPED"],
-  },
-  { id: "done", label: "Entregados", statuses: ["COMPLETED"] },
-  { id: "cancelled", label: "Cancelados", statuses: ["CANCELLED"] },
-  { id: "all", label: "Todos", statuses: [] },
+const FULFILL_TABS: { id: FulfillFilter; label: string }[] = [
+  { id: "pickup_pending", label: "Retiro en tienda (pendiente)" },
+  { id: "ship_pending", label: "Envío paquetería (pendiente)" },
+  { id: "done", label: "Entregados / enviados" },
+  { id: "all", label: "Todos los pedidos" },
 ];
+
+const PENDING_FULFILL_STATUSES = new Set(["PAID", "PREPARING", "READY_PICKUP", "SHIPPED"]);
 
 function ProofViewer({ proofs }: { proofs?: Proof[] }) {
   const [urls, setUrls] = useState<Record<number, string>>({});
@@ -191,10 +188,21 @@ function paymentTone(status: string): "ok" | "warn" | "bad" | "neutral" {
 }
 
 function orderTone(status: string): "ok" | "warn" | "bad" | "neutral" {
-  if (status === "COMPLETED" || status === "PAID") return "ok";
+  if (status === "COMPLETED" || status === "PAID" || status === "SHIPPED") return "ok";
   if (status === "CANCELLED" || status === "PAYMENT_REJECTED") return "bad";
-  if (status === "AWAITING_PROOF" || status === "UNDER_REVIEW") return "warn";
+  if (status === "AWAITING_PROOF" || status === "UNDER_REVIEW" || status === "READY_PICKUP") return "warn";
   return "neutral";
+}
+
+function deliveryLabel(method?: string) {
+  if (method === "SHIPPING") return "Envío por paquetería";
+  if (method === "PICKUP") return "Retiro en tienda";
+  return method || "—";
+}
+
+function toLocalInputValue(d = new Date()) {
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
 export default function AdminOrdersPage() {
@@ -203,12 +211,13 @@ export default function AdminOrdersPage() {
   const [ordersCount, setOrdersCount] = useState(0);
   const [paymentsCount, setPaymentsCount] = useState(0);
   const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
   const [tab, setTab] = useState<"pagos" | "pedidos">("pagos");
   const [paymentFilter, setPaymentFilter] = useState<PaymentFilter>("pending");
-  const [orderFilter, setOrderFilter] = useState<OrderFilter>("all");
+  const [fulfillFilter, setFulfillFilter] = useState<FulfillFilter>("pickup_pending");
   const [expanded, setExpanded] = useState<number | null>(null);
   const [page, setPage] = useState(1);
-  const pageSize = 15;
+  const pageSize = 20;
 
   const load = () => {
     getSellerOrders({ page: String(page), page_size: String(pageSize) })
@@ -238,10 +247,48 @@ export default function AdminOrdersPage() {
   }, [payments, paymentFilter]);
 
   const filteredOrders = useMemo(() => {
-    const tabDef = ORDER_TABS.find((t) => t.id === orderFilter);
-    if (!tabDef || !tabDef.statuses.length) return orders;
-    return orders.filter((o) => tabDef.statuses.includes(o.status));
-  }, [orders, orderFilter]);
+    return orders.filter((o) => {
+      if (fulfillFilter === "all") return true;
+      if (fulfillFilter === "done") {
+        return o.status === "COMPLETED" || (o.status === "SHIPPED" && !!o.tracking_number);
+      }
+      if (fulfillFilter === "pickup_pending") {
+        return (
+          o.delivery_method === "PICKUP" &&
+          PENDING_FULFILL_STATUSES.has(o.status) &&
+          o.status !== "COMPLETED"
+        );
+      }
+      if (fulfillFilter === "ship_pending") {
+        return (
+          o.delivery_method === "SHIPPING" &&
+          PENDING_FULFILL_STATUSES.has(o.status) &&
+          o.status !== "COMPLETED"
+        );
+      }
+      return true;
+    });
+  }, [orders, fulfillFilter]);
+
+  const fulfillCounts = useMemo(() => {
+    const c = { pickup_pending: 0, ship_pending: 0, done: 0, all: orders.length };
+    for (const o of orders) {
+      if (o.status === "COMPLETED" || (o.status === "SHIPPED" && o.tracking_number)) c.done++;
+      if (
+        o.delivery_method === "PICKUP" &&
+        PENDING_FULFILL_STATUSES.has(o.status) &&
+        o.status !== "COMPLETED"
+      )
+        c.pickup_pending++;
+      if (
+        o.delivery_method === "SHIPPING" &&
+        PENDING_FULFILL_STATUSES.has(o.status) &&
+        o.status !== "COMPLETED"
+      )
+        c.ship_pending++;
+    }
+    return c;
+  }, [orders]);
 
   const paymentCounts = useMemo(() => {
     const c: Record<string, number> = { pending: 0, approved: 0, rejected: 0, all: payments.length };
@@ -258,10 +305,11 @@ export default function AdminOrdersPage() {
     try {
       await approvePayment(id, "Aprobado desde panel");
       setMsg(`Pago nº ${id} aprobado — stock descontado`);
+      setErr("");
       load();
     } catch (e: unknown) {
       const ax = e as { response?: { data?: unknown } };
-      setMsg(String(JSON.stringify(ax.response?.data || "Error")));
+      setErr(String(JSON.stringify(ax.response?.data || "Error")));
     }
   };
 
@@ -270,21 +318,93 @@ export default function AdminOrdersPage() {
     try {
       await rejectPayment(id, note);
       setMsg(`Pago nº ${id} rechazado`);
+      setErr("");
       load();
     } catch (e: unknown) {
       const ax = e as { response?: { data?: unknown } };
-      setMsg(String(JSON.stringify(ax.response?.data || "Error")));
+      setErr(String(JSON.stringify(ax.response?.data || "Error")));
     }
   };
 
-  const setStatus = async (id: number, status: string) => {
+  const markPreparing = async (o: OrderRow) => {
     try {
-      await updateOrderStatus(id, status);
-      setMsg(`Pedido nº ${id} actualizado a: ${orderStatusLabel(status)}`);
+      await updateOrderStatus(o.id, "PREPARING");
+      setMsg(`Pedido nº ${o.id}: en preparación`);
+      setErr("");
       load();
     } catch (e: unknown) {
       const ax = e as { response?: { data?: unknown } };
-      setMsg(String(JSON.stringify(ax.response?.data || "Error")));
+      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    }
+  };
+
+  const markReadyPickup = async (o: OrderRow) => {
+    try {
+      if (o.status === "PAID") await updateOrderStatus(o.id, "PREPARING");
+      await updateOrderStatus(o.id, "READY_PICKUP");
+      setMsg(`Pedido nº ${o.id}: listo para retirar en tienda`);
+      setErr("");
+      load();
+    } catch (e: unknown) {
+      const ax = e as { response?: { data?: unknown } };
+      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    }
+  };
+
+  const markShipped = async (o: OrderRow) => {
+    const tracking = prompt("Número de guía del paquete (obligatorio):")?.trim();
+    if (!tracking) {
+      setErr("Debes indicar el número de guía para marcar el envío.");
+      return;
+    }
+    try {
+      if (o.status === "PAID") await updateOrderStatus(o.id, "PREPARING");
+      await updateOrderStatus(o.id, "SHIPPED", { tracking_number: tracking });
+      setMsg(`Pedido nº ${o.id} despachado · Guía ${tracking}`);
+      setErr("");
+      load();
+    } catch (e: unknown) {
+      const ax = e as { response?: { data?: unknown } };
+      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    }
+  };
+
+  const markPickedUp = async (o: OrderRow) => {
+    const raw = prompt(
+      "Fecha y hora del retiro (dejar vacío = ahora).\nFormato: AAAA-MM-DDTHH:MM",
+      toLocalInputValue()
+    );
+    if (raw === null) return;
+    const picked_up_at = raw.trim() ? new Date(raw).toISOString() : new Date().toISOString();
+    if (Number.isNaN(Date.parse(picked_up_at))) {
+      setErr("Fecha/hora de retiro no válida.");
+      return;
+    }
+    try {
+      // pipeline: PAID -> PREPARING -> READY_PICKUP -> COMPLETED if needed
+      if (o.status === "PAID") await updateOrderStatus(o.id, "PREPARING");
+      if (o.status === "PAID" || o.status === "PREPARING") {
+        await updateOrderStatus(o.id, "READY_PICKUP");
+      }
+      await updateOrderStatus(o.id, "COMPLETED", { picked_up_at });
+      setMsg(`Pedido nº ${o.id}: retirado el ${new Date(picked_up_at).toLocaleString("es")}`);
+      setErr("");
+      load();
+    } catch (e: unknown) {
+      const ax = e as { response?: { data?: unknown } };
+      setErr(String(JSON.stringify(ax.response?.data || "Error")));
+    }
+  };
+
+  const markDelivered = async (o: OrderRow) => {
+    try {
+      await updateOrderStatus(o.id, "COMPLETED");
+      setMsg(`Pedido nº ${o.id}: marcado como entregado`);
+      setErr("");
+      load();
+    } catch (e: unknown) {
+      const ax = e as { response?: { data?: unknown } };
+      setErr(String(JSON.stringify(ax.response?.data || "Error")));
     }
   };
 
@@ -297,7 +417,7 @@ export default function AdminOrdersPage() {
     <div>
       <h1 className="heading-lg mb-2">Pedidos y pagos</h1>
       <p className="text-gray-400 text-sm mb-6">
-        Revisa comprobantes, aprueba o rechaza pagos y avanza el estado de cada pedido.
+        Aprueba pagos y gestiona entregas según retiro en tienda o envío por paquetería.
       </p>
 
       <div className="flex gap-2 mb-4 flex-wrap">
@@ -317,11 +437,12 @@ export default function AdminOrdersPage() {
             setPage(1);
           }}
         >
-          Lista de pedidos
+          Entregas y envíos
         </button>
       </div>
 
-      {msg && <p className="text-sm text-brand-green mb-4 break-all">{msg}</p>}
+      {msg && <p className="text-sm text-brand-green mb-3 break-all">{msg}</p>}
+      {err && <p className="text-sm text-red-400 mb-3 break-all">{err}</p>}
 
       {tab === "pagos" && (
         <div className="space-y-4">
@@ -343,10 +464,6 @@ export default function AdminOrdersPage() {
             ))}
           </div>
 
-          <p className="text-sm text-gray-400">
-            Verifica banco, referencia, importe y la imagen del comprobante antes de aprobar.
-          </p>
-
           {filteredPayments.length === 0 && (
             <div className="card text-gray-500 text-sm">No hay pagos en este grupo.</div>
           )}
@@ -360,10 +477,7 @@ export default function AdminOrdersPage() {
                     <StatusBadge label={paymentStatusLabel(p.status)} tone={paymentTone(p.status)} />
                     <span className="text-xs text-gray-500">Pedido nº {p.order_number}</span>
                     {p.order_status && (
-                      <StatusBadge
-                        label={orderStatusLabel(p.order_status)}
-                        tone={orderTone(p.order_status)}
-                      />
+                      <StatusBadge label={orderStatusLabel(p.order_status)} tone={orderTone(p.order_status)} />
                     )}
                   </div>
                   <p className="text-sm text-gray-400 mt-1">{p.customer_email}</p>
@@ -452,67 +566,106 @@ export default function AdminOrdersPage() {
       {tab === "pedidos" && (
         <div className="space-y-4">
           <div className="flex flex-wrap gap-2">
-            {ORDER_TABS.map((t) => (
+            {FULFILL_TABS.map((t) => (
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setOrderFilter(t.id)}
+                onClick={() => setFulfillFilter(t.id)}
                 className={`px-3 py-1.5 rounded-full text-xs border ${
-                  orderFilter === t.id
+                  fulfillFilter === t.id
                     ? "border-brand-green bg-brand-green/15 text-brand-green"
                     : "border-brand-border text-gray-400"
                 }`}
               >
                 {t.label}
+                <span className="ml-1 opacity-70">({fulfillCounts[t.id] ?? 0})</span>
               </button>
             ))}
           </div>
 
-          <div className="card overflow-x-auto">
-            <table className="w-full text-sm">
-              <thead>
-                <tr className="text-left text-gray-500 border-b border-brand-border">
-                  <th className="py-2 pr-3">Pedido</th>
-                  <th className="py-2 pr-3">Estado</th>
-                  <th className="py-2 pr-3">Total</th>
-                  <th className="py-2 pr-3">Fecha</th>
-                  <th className="py-2">Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                {filteredOrders.map((o) => (
-                  <tr key={o.id} className="border-b border-brand-border/50 align-top">
-                    <td className="py-3 pr-3 font-bold">nº {o.id}</td>
-                    <td className="py-3 pr-3">
+          <div className="space-y-3">
+            {filteredOrders.map((o) => (
+              <div key={o.id} className="card space-y-3">
+                <div className="flex flex-col md:flex-row md:items-start justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-black">Pedido nº {o.id}</span>
                       <StatusBadge label={orderStatusLabel(o.status)} tone={orderTone(o.status)} />
-                    </td>
-                    <td className="py-3 pr-3 whitespace-nowrap">
+                      <StatusBadge
+                        label={deliveryLabel(o.delivery_method)}
+                        tone={o.delivery_method === "SHIPPING" ? "neutral" : "ok"}
+                      />
+                    </div>
+                    <p className="text-sm text-gray-400">{o.customer_email || "Cliente"}</p>
+                    <p className="text-xs text-gray-500">
+                      Creado: {new Date(o.created_at).toLocaleString("es")}
+                      {o.paid_at ? ` · Pagado: ${new Date(o.paid_at).toLocaleString("es")}` : ""}
+                    </p>
+                    {o.delivery_method === "SHIPPING" && o.delivery_address && (
+                      <p className="text-xs text-gray-400">
+                        Dirección: <span className="text-gray-300">{o.delivery_address}</span>
+                      </p>
+                    )}
+                    {o.tracking_number && (
+                      <p className="text-sm text-brand-green">
+                        Guía: <span className="font-semibold">{o.tracking_number}</span>
+                        {o.shipped_at ? ` · ${new Date(o.shipped_at).toLocaleString("es")}` : ""}
+                      </p>
+                    )}
+                    {o.picked_up_at && (
+                      <p className="text-sm text-brand-green">
+                        Retirado: {new Date(o.picked_up_at).toLocaleString("es")}
+                      </p>
+                    )}
+                  </div>
+                  <div className="text-right">
+                    <div className="font-bold text-lg">
                       {o.currency} {o.total}
-                    </td>
-                    <td className="py-3 pr-3 text-gray-500 whitespace-nowrap">
-                      {new Date(o.created_at).toLocaleString("es")}
-                    </td>
-                    <td className="py-3">
-                      <div className="flex flex-wrap gap-1">
-                        {ORDER_STATUS_ACTIONS.map((s) => (
-                          <button
-                            key={s.code}
-                            type="button"
-                            className="text-[11px] px-2 py-1 rounded bg-white/5 hover:bg-brand-green/20"
-                            onClick={() => setStatus(o.id, s.code)}
-                            title={`Marcar como ${s.label}`}
-                          >
-                            {s.label}
-                          </button>
-                        ))}
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex flex-wrap gap-2 border-t border-brand-border pt-3">
+                  {o.status === "PAID" && (
+                    <button type="button" className="btn-outline text-xs py-2" onClick={() => markPreparing(o)}>
+                      Marcar en preparación
+                    </button>
+                  )}
+
+                  {o.delivery_method === "PICKUP" && o.status !== "COMPLETED" && o.status !== "CANCELLED" && (
+                    <>
+                      {o.status !== "READY_PICKUP" && (
+                        <button type="button" className="btn-outline text-xs py-2" onClick={() => markReadyPickup(o)}>
+                          Listo para retirar
+                        </button>
+                      )}
+                      <button type="button" className="btn-primary text-xs py-2" onClick={() => markPickedUp(o)}>
+                        Marcar retirado (fecha y hora)
+                      </button>
+                    </>
+                  )}
+
+                  {o.delivery_method === "SHIPPING" && o.status !== "COMPLETED" && o.status !== "CANCELLED" && (
+                    <>
+                      {o.status !== "SHIPPED" && (
+                        <button type="button" className="btn-primary text-xs py-2" onClick={() => markShipped(o)}>
+                          Marcar enviado (nº de guía)
+                        </button>
+                      )}
+                      {o.status === "SHIPPED" && (
+                        <button type="button" className="btn-outline text-xs py-2" onClick={() => markDelivered(o)}>
+                          Marcar entregado al cliente
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              </div>
+            ))}
             {!filteredOrders.length && (
-              <p className="text-gray-500 text-sm py-8 text-center">No hay pedidos en este grupo.</p>
+              <div className="card text-gray-500 text-sm text-center py-8">
+                No hay pedidos en este grupo.
+              </div>
             )}
           </div>
         </div>

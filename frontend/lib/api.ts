@@ -150,8 +150,11 @@ export const updateProduct = (id: number, data: FormData | Record<string, unknow
 };
 export const deactivateProduct = (id: number) => api.delete(`/products/${id}/`);
 export const getSellerOrders = (params?: Record<string, string | number>) => api.get("/seller/orders/", { params });
-export const updateOrderStatus = (id: number, status: string, note?: string) =>
-  api.post(`/seller/orders/${id}/status/`, { status, note });
+export const updateOrderStatus = (
+  id: number,
+  status: string,
+  extra?: { note?: string; tracking_number?: string; picked_up_at?: string }
+) => api.post(`/seller/orders/${id}/status/`, { status, ...extra });
 export const getSellerPayments = (params?: Record<string, string | number>) => api.get("/seller/payments/", { params });
 export const approvePayment = (id: number, note?: string) =>
   api.post(`/seller/payments/${id}/approve/`, { note });

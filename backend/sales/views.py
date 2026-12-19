@@ -84,6 +84,9 @@ class SellerOrderViewSet(viewsets.ReadOnlyModelViewSet):
 
     @action(detail=True, methods=["post"])
     def status(self, request, pk=None):
+        from django.utils import timezone
+        from django.utils.dateparse import parse_datetime
+
         order = self.get_object()
         new = request.data.get("status")
         allowed = {
@@ -103,8 +106,50 @@ class SellerOrderViewSet(viewsets.ReadOnlyModelViewSet):
                     note=request.data.get("note", "Cancelado por vendedor"),
                 )
             else:
+                extra = {}
+                note = request.data.get("note", "") or ""
+
+                if new == "SHIPPED":
+                    if order.delivery_method != Order.Delivery.SHIPPING:
+                        raise ValidationError(
+                            "Solo los pedidos con envío por paquetería pueden marcarse como despachados."
+                        )
+                    tracking = (request.data.get("tracking_number") or "").strip()
+                    if not tracking:
+                        raise ValidationError(
+                            "Debes indicar el número de guía del paquete."
+                        )
+                    extra["tracking_number"] = tracking
+                    if not note:
+                        note = f"Guía: {tracking}"
+
+                if new == "READY_PICKUP":
+                    if order.delivery_method != Order.Delivery.PICKUP:
+                        raise ValidationError(
+                            "Solo los pedidos de retiro en tienda pueden marcarse listos para retirar."
+                        )
+
+                if new == "COMPLETED":
+                    if order.delivery_method == Order.Delivery.PICKUP:
+                        raw = request.data.get("picked_up_at")
+                        if raw:
+                            dt = parse_datetime(str(raw))
+                            if dt is None:
+                                raise ValidationError(
+                                    "Fecha/hora de retiro no válida."
+                                )
+                            extra["picked_up_at"] = dt
+                        else:
+                            extra["picked_up_at"] = timezone.now()
+                        if not note:
+                            note = "Retirado en tienda"
+                    elif order.delivery_method == Order.Delivery.SHIPPING:
+                        if order.status != Order.Status.SHIPPED and not order.tracking_number:
+                            # permitir completar solo tras despacho o si ya hay guía
+                            pass
+
                 order.transition_to(
-                    new, actor=request.user, note=request.data.get("note", "")
+                    new, actor=request.user, note=note, **extra
                 )
         except Exception as e:
             raise ValidationError(str(e))

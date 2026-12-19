@@ -1,5 +1,10 @@
 /** Etiquetas legibles para estados y acciones (nunca mostrar códigos internos al usuario). */
 
+export const DELIVERY_METHOD_LABELS: Record<string, string> = {
+  SHIPPING: "Envío por paquetería",
+  PICKUP: "Retiro en tienda",
+};
+
 export const ORDER_STATUS_LABELS: Record<string, string> = {
   AWAITING_PROOF: "Pendiente de comprobante",
   UNDER_REVIEW: "Pago en revisión",

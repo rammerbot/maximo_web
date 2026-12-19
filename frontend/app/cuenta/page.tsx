@@ -262,10 +262,23 @@ function AccountContent() {
                       </div>
                       <p className="text-sm text-gray-400">
                         {new Date(order.created_at).toLocaleString("es")} · {order.currency} {order.total}
+                        {" · "}
+                        {order.delivery_method === "SHIPPING" ? "Envío por paquetería" : "Retiro en tienda"}
                       </p>
                       <p className="text-xs text-gray-500 mt-1">
                         {order.items?.map((i) => `${i.name_snapshot} ×${i.quantity}`).join(", ")}
                       </p>
+                      {order.tracking_number && (
+                        <p className="text-xs text-brand-green mt-1">
+                          Número de guía: <span className="font-semibold">{order.tracking_number}</span>
+                          {order.shipped_at ? ` · Enviado ${new Date(order.shipped_at).toLocaleString("es")}` : ""}
+                        </p>
+                      )}
+                      {order.picked_up_at && (
+                        <p className="text-xs text-brand-green mt-1">
+                          Retirado: {new Date(order.picked_up_at).toLocaleString("es")}
+                        </p>
+                      )}
                     </div>
                     {(order.status === "AWAITING_PROOF" || order.status === "PAYMENT_REJECTED") && (
                       <button

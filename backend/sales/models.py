@@ -60,6 +60,9 @@ class Order(models.Model):
     proof_deadline = models.DateTimeField(db_index=True)
     cancelled_at = models.DateTimeField(null=True, blank=True)
     paid_at = models.DateTimeField(null=True, blank=True)
+    tracking_number = models.CharField(max_length=120, blank=True, help_text="Número de guía (envío)")
+    shipped_at = models.DateTimeField(null=True, blank=True)
+    picked_up_at = models.DateTimeField(null=True, blank=True, help_text="Fecha/hora de retiro en tienda")
     notes = models.TextField(blank=True)
     idempotency_key = models.CharField(max_length=64, blank=True, null=True, unique=True)
 
@@ -74,15 +77,28 @@ class Order(models.Model):
         allowed = self.ALLOWED_TRANSITIONS.get(self.status, set())
         return new_status in allowed
 
-    def transition_to(self, new_status: str, actor=None, note: str = ""):
+    def transition_to(self, new_status: str, actor=None, note: str = "", **extra_fields):
         from django.core.exceptions import ValidationError
+        from django.utils import timezone
         if not self.can_transition_to(new_status):
             raise ValidationError(
                 f"Transición no permitida: {self.status} → {new_status}"
             )
         old = self.status
         self.status = new_status
-        self.save(update_fields=["status", "updated_at"])
+        update_fields = ["status", "updated_at"]
+        for key, value in extra_fields.items():
+            if hasattr(self, key):
+                setattr(self, key, value)
+                update_fields.append(key)
+        # Auto timestamps
+        if new_status == self.Status.SHIPPED and not self.shipped_at:
+            self.shipped_at = timezone.now()
+            update_fields.append("shipped_at")
+        if new_status == self.Status.COMPLETED and self.delivery_method == self.Delivery.PICKUP and not self.picked_up_at:
+            self.picked_up_at = timezone.now()
+            update_fields.append("picked_up_at")
+        self.save(update_fields=list(dict.fromkeys(update_fields)))
         OrderStatusHistory.objects.create(
             order=self, old_status=old, new_status=new_status, actor=actor, note=note
         )

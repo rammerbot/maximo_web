@@ -89,6 +89,9 @@ export interface Order {
   created_at: string;
   proof_deadline: string;
   paid_at?: string;
+  tracking_number?: string;
+  shipped_at?: string | null;
+  picked_up_at?: string | null;
   items: OrderItem[];
 }
 
