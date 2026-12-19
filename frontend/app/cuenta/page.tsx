@@ -403,4 +403,14 @@ function AccountContent() {
 
 }
 
-export default function AccountPage
+export default function AccountPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="max-w-4xl mx-auto px-4 py-20 text-gray-400">Cargando cuenta…</div>
+      }
+    >
+      <AccountContent />
+    </Suspense>
+  );
+}
